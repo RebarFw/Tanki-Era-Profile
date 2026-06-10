@@ -1,11 +1,31 @@
 {
   "rewrites": [
     {
-      "source": "/",
-      "destination": "http://80.65.211.108:9090/profile"
+      "source": "/resource/:path*",
+      "destination": "http://80.65.211.108:18080/resource/:path*"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "http://80.65.211.108:9090/api/:path*"
     },
     {
       "source": "/profile",
+      "destination": "http://80.65.211.108:9090/profile"
+    },
+    {
+      "source": "/profile.html",
+      "destination": "http://80.65.211.108:9090/profile.html"
+    },
+    {
+      "source": "/profile.js",
+      "destination": "http://80.65.211.108:9090/profile.js"
+    },
+    {
+      "source": "/profile.css",
+      "destination": "http://80.65.211.108:9090/profile.css"
+    },
+    {
+      "source": "/",
       "destination": "http://80.65.211.108:9090/profile"
     },
     {
