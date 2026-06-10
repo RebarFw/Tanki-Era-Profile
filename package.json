@@ -1,0 +1,13 @@
+{
+  "name": "tanki-era-profile",
+  "version": "1.0.0",
+  "description": "Tanki Era Profile",
+  "type": "module",
+  "scripts": {
+    "build": "echo 'No build needed'",
+    "lint": "echo 'No linter configured'"
+  },
+  "dependencies": {
+    "@vercel/analytics": "^1.3.1"
+  }
+}
