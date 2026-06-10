@@ -1,0 +1,16 @@
+{
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "http://80.65.211.108:9090/profile"
+    },
+    {
+      "source": "/profile",
+      "destination": "http://80.65.211.108:9090/profile"
+    },
+    {
+      "source": "/:path*",
+      "destination": "http://80.65.211.108:9090/:path*"
+    }
+  ]
+}
