@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh profile mine rankings once an hour
+
+[Timer]
+OnCalendar=hourly
+AccuracySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

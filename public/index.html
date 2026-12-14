@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090f18">
+  <title>Player profile · Tanki Era</title>
+  <link rel="icon" href="/assets/mark.svg">
+  <link rel="preload" href="/assets/fonts/inter-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/exo-2-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="/" aria-label="Tanki Era home"><img src="/assets/mark.svg" alt="" width="42" height="42">TANKI<span>ERA</span></a>
+      <nav aria-label="Main">
+        <a id="profile-link" href="/"><span data-icon="user"></span>Player profile</a>
+        <a id="board-link" href="/leaderboard"><span data-icon="trophy"></span>Leaderboard</a>
+      </nav>
+      <form class="lookup" role="search" autocomplete="off">
+        <span data-icon="search"></span>
+        <input type="text" id="search" aria-label="Search players" placeholder="Search players..." role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="results" maxlength="40" spellcheck="false">
+        <kbd>/</kbd>
+        <button type="reset" aria-label="Clear search" hidden><span data-icon="close"></span></button>
+        <div id="results" role="listbox" aria-label="Matching players" hidden></div>
+      </form>
+    </div>
+  </header>
+  <main class="wrap" id="main">
+    <noscript>Turn on JavaScript to view Tanki Era profiles.</noscript>
+  </main>
+  <footer class="wrap"><span>Tanki Era <span class="sep">/</span> Player statistics</span><a href="/demo/Perfect">Demo profile <span data-icon="arrow"></span></a></footer>
+  <div id="toast" role="status" hidden></div>
+  <dialog id="details" aria-labelledby="details-title"></dialog>
+</body>
+</html>

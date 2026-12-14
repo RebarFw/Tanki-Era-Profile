@@ -1,0 +1,14 @@
+/.build/
+/cache/
+**/players.json
+**/boards.json
+*.class
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+*.log
+*.db
+*.key
+*.pem

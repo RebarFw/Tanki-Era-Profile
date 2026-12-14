@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh Tanki Era player profiles hourly
+
+[Timer]
+OnCalendar=hourly
+AccuracySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

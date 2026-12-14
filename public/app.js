@@ -1,0 +1,471 @@
+import { demo } from './demo.js'
+import { icon } from './icons.js'
+import { tankRenderer } from './tank.js'
+
+const main = document.querySelector('#main')
+const details = document.querySelector('#details')
+const lookup = document.querySelector('.lookup')
+const search = document.querySelector('#search')
+const results = document.querySelector('#results')
+const number = value => value.toLocaleString('en-US')
+const safe = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+const playerPath = player => player === demo ? '/demo/Perfect' : `/player/${encodeURIComponent(player.username)}`
+const itemImage = (image, lazy = false) => image ? `<img alt="" src="/assets/${safe(image)}.webp" ${lazy ? 'loading="lazy"' : ''}>` : ''
+const kd = player => (player.kills / Math.max(1, player.deaths)).toFixed(2)
+const duration = minutes => `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+const ranks = [
+  '', 'Recruit', 'Private', 'Gefreiter', 'Corporal', 'Master Corporal', 'Sergeant',
+  'Staff Sergeant', 'Master Sergeant', 'First Sergeant', 'Sergeant Major',
+  'Warrant Officer 1', 'Warrant Officer 2', 'Warrant Officer 3', 'Warrant Officer 4', 'Warrant Officer 5',
+  'Third Lieutenant', 'Second Lieutenant', 'First Lieutenant', 'Captain', 'Major', 'Lieutenant Colonel',
+  'Colonel', 'Brigadier', 'Major General', 'Lieutenant General', 'General', 'Marshal',
+  'Field Marshal', 'Commander', 'Generalissimo',
+]
+const thresholds = [
+  0, 0, 100, 500, 1500, 3700, 7100, 12300, 20000, 29000, 41000, 57000, 76000,
+  98000, 125000, 156000, 192000, 233000, 280000, 332000, 390000, 455000, 527000,
+  606000, 692000, 787000, 889000, 1000000, 1122000, 1255000, 1400000,
+]
+const rankName = level => ranks[level] ?? `Legend ${level - 30}`
+const rankXP = level => thresholds[level] ?? 1400000 + (level - 30) * 200000
+const rankFor = xp => xp >= thresholds[30] ? 30 + Math.floor((xp - thresholds[30]) / 200000) : Math.max(1, thresholds.findLastIndex(minimum => xp >= minimum))
+const badge = level => `<img class="rank" src="/assets/ranks/${Math.min(31, Number(level))}.png" alt="">`
+const categories = { weapon: 'Turrets', hull: 'Hulls', protection: 'Protections', paint: 'Paints' }
+const supplyNames = { health: 'Repair kit', armor: 'Double armor', double_damage: 'Double damage', n2o: 'Speed boost', mine: 'Mine' }
+const hour = 60 * 60 * 1000
+const exportGrace = 65000
+
+document.querySelectorAll('[data-icon]').forEach(element => element.innerHTML = icon(element.dataset.icon))
+
+async function loadJSON(path) {
+  const response = await fetch(path)
+  if (!response.ok) throw new Error(`Could not load ${path}`, { cause: response.status })
+  return response.json()
+}
+
+function livePlayer(row, catalog) {
+  const garage = Object.fromEntries(Object.values(categories).map(category => [category, []]))
+  for (const [kind, key, level] of row.items) {
+    const entry = catalog[key]
+    const spec = entry?.levels?.[level]
+    const active = row.equipped[kind]
+    garage[categories[kind]].push({
+      key, name: entry?.name ?? key.replaceAll('_', ' '),
+      equipped: Array.isArray(active) ? active.includes(key) : active === key,
+      image: spec ? `garage/items/${key}-${level}` : null,
+      tile: spec && kind === 'paint' ? `garage/paints/${key}` : null,
+      model: spec?.model,
+      tier: entry?.levels?.length > 1 ? `M${level}` : '',
+      protection: spec?.resistance != null ? `${spec.resistance}% vs ${entry.against}` : '',
+    })
+  }
+  for (const items of Object.values(garage)) {
+    items.sort((first, second) => second.equipped - first.equipped || first.name.localeCompare(second.name))
+  }
+  const supplies = Object.entries(supplyNames).map(([key, name]) => [key, name, row.supplies[key]])
+  return { ...row, playerRank: rankFor(row.xp), minesPlaced: row.supplies.mine, supplies, garage }
+}
+
+const loadBoard = period => loadJSON(`/api/${period}`).catch(() => null)
+let players = []
+let activeIndex = -1
+
+async function loadPlayers() {
+  try {
+    const rows = await loadJSON('/api/players')
+    players = rows.map(row => ({ ...row, playerRank: rankFor(row.xp) }))
+      .sort((first, second) => first.username.localeCompare(second.username))
+  } catch {
+    if (!players?.length) players = await loadBoard('alltime')
+  }
+  if (!results.hidden) showResults()
+}
+
+function closeResults() {
+  results.hidden = true
+  activeIndex = -1
+  search.setAttribute('aria-expanded', 'false')
+  search.removeAttribute('aria-activedescendant')
+}
+
+function showResults() {
+  const query = search.value.toLowerCase().trim()
+  const matches = [...(players ?? []), demo].filter(player => player.username.toLowerCase().includes(query))
+  matches.sort((first, second) => first.username.toLowerCase().indexOf(query) - second.username.toLowerCase().indexOf(query) || first.username.length - second.username.length)
+  lookup.querySelector('kbd').hidden = !!search.value
+  lookup.querySelector('button').hidden = !search.value
+  closeResults()
+  results.innerHTML = matches.slice(0, 7).map((player, index) => `
+    <a role="option" id="match-${index}" aria-selected="false" tabindex="-1" href="${playerPath(player)}">
+      ${badge(player.playerRank)} <b>${safe(player.username)}</b>
+      <small>${player === demo ? 'Demo profile' : rankName(player.playerRank)}</small>
+    </a>`).join('') || `<p>${players ? 'No matching player.' : 'Live search is unavailable.'}</p>`
+  search.setAttribute('aria-expanded', 'true')
+  results.hidden = false
+}
+
+loadPlayers()
+search.addEventListener('focus', showResults)
+search.addEventListener('input', showResults)
+search.addEventListener('click', showResults)
+lookup.addEventListener('reset', () => {
+  search.value = ''
+  search.focus()
+  showResults()
+})
+lookup.addEventListener('submit', event => {
+  event.preventDefault()
+  const options = results.querySelectorAll('a')
+  options[Math.max(0, activeIndex)]?.click()
+})
+lookup.addEventListener('focusout', event => {
+  if (!lookup.contains(event.relatedTarget)) closeResults()
+})
+search.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    closeResults()
+    search.blur()
+  }
+  if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return
+  event.preventDefault()
+  if (results.hidden) showResults()
+  const options = results.querySelectorAll('a')
+  if (!options.length) return
+  const step = event.key === 'ArrowDown' ? 1 : -1
+  activeIndex = activeIndex < 0 && step === -1 ? options.length - 1 : (activeIndex + step + options.length) % options.length
+  options.forEach((option, index) => option.setAttribute('aria-selected', index === activeIndex))
+  search.setAttribute('aria-activedescendant', options[activeIndex].id)
+  options[activeIndex].scrollIntoView({ block: 'nearest' })
+})
+document.addEventListener('keydown', event => {
+  if (event.key !== '/' || event.target === search || details.open || event.ctrlKey || event.metaKey) return
+  event.preventDefault()
+  search.focus()
+})
+
+function showDialog(content) {
+  details.innerHTML = `<button class="close" aria-label="Close dialog">${icon('close')}</button>${content}`
+  details.querySelector('button').onclick = () => details.close()
+  details.showModal()
+}
+details.addEventListener('click', event => {
+  if (event.target === details) details.close()
+})
+
+let toastTimer
+async function share(player) {
+  const url = location.origin + playerPath(player)
+  try {
+    await navigator.clipboard.writeText(url)
+    const toast = document.querySelector('#toast')
+    toast.textContent = 'Profile link copied'
+    toast.hidden = false
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => toast.hidden = true, 2500)
+  } catch {
+    showDialog(`<section><h2 id="details-title">Share profile</h2><input readonly aria-label="Profile URL" value="${safe(url)}"></section>`)
+    details.querySelector('input').select()
+  }
+}
+
+async function setupTank(player) {
+  const viewer = document.querySelector('.viewer')
+  const image = viewer.querySelector('img')
+  let draw
+  if (player === demo) {
+    draw = angle => { image.src = `/assets/tank/${angle / 10}.webp` }
+  } else {
+    const [turret, hull, paint] = ['Turrets', 'Hulls', 'Paints'].map(category => player.garage[category].find(item => item.equipped))
+    try {
+      if (!hull?.model || !turret?.model || !paint?.tile) throw new Error('Missing equipment')
+      const canvas = viewer.querySelector('canvas')
+      draw = await tankRenderer(canvas, hull.model, turret.model, paint.key)
+      draw(0)
+      canvas.hidden = false
+      viewer.querySelector('span').innerHTML = `${icon('rotate')} Drag to rotate`
+    } catch {
+      viewer.classList.add('unavailable')
+      viewer.innerHTML = `${itemImage(turret?.image)}<span>Tank preview unavailable</span>`
+      return
+    }
+  }
+  viewer.tabIndex = 0
+  viewer.setAttribute('role', 'slider')
+  viewer.setAttribute('aria-valuenow', '0')
+  let frame = 0
+  let drag = null
+  let pending = false
+  function rotate(next) {
+    if (next === frame) return
+    frame = (next % 36 + 36) % 36
+    viewer.setAttribute('aria-valuenow', frame * 10)
+    if (pending) return
+    pending = true
+    requestAnimationFrame(() => {
+      draw(frame * 10)
+      pending = false
+    })
+  }
+  viewer.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return
+    viewer.setPointerCapture(event.pointerId)
+    drag = { start: event.clientX, frame }
+  }
+  viewer.onpointermove = event => {
+    if (drag && event.isPrimary) rotate(drag.frame + Math.round((event.clientX - drag.start) / 9))
+  }
+  viewer.onlostpointercapture = () => drag = null
+  viewer.onkeydown = event => {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') rotate(frame + 1)
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') rotate(frame - 1)
+    else if (event.key === 'Home') rotate(0)
+    else if (event.key === 'End') rotate(35)
+    else return
+    event.preventDefault()
+  }
+}
+
+function loadout(player) {
+  const labels = { Turrets: 'Turret', Hulls: 'Hull', Paints: 'Paint' }
+  return Object.entries(labels).map(([category, label]) => {
+    const item = player.garage[category].find(item => item.equipped)
+    if (!item) return `<div class="loadout-item"><span><small>${label}</small><strong>None</strong></span></div>`
+    return `<button type="button" class="loadout-item" data-category="${category}" data-key="${safe(item.key)}" title="${safe(item.name)} ${item.tier}">
+      ${itemImage(item.tile || item.image)}
+      <span><small>${label}</small><strong>${safe(item.name)}${item.tier ? ` <em>${item.tier}</em>` : ''}</strong></span>
+    </button>`
+  }).join('')
+}
+
+function freshness(timestamp) {
+  const updated = new Date(timestamp * 1000)
+  const expected = Math.floor((Date.now() - exportGrace) / hour) * hour
+  const stale = updated.getTime() < expected
+  const time = updated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return `<time datetime="${updated.toISOString()}" title="${safe(updated.toLocaleString())}" class="${stale ? 'stale' : ''}">${stale ? `Delayed · ${updated.toLocaleDateString()} ${time}` : `Updated ${time} · Hourly`}</time>`
+}
+
+function hero(player) {
+  const rank = player.playerRank
+  const start = rankXP(rank)
+  const next = rankXP(rank + 1)
+  return `<section class="panel hero" aria-label="Player profile">
+    <div class="identity">
+      ${badge(rank)}
+      <div><div class="name-line"><h1>${safe(player.username)}</h1>${player === demo ? '<span class="tag">Demo</span>' : ''}</div>
+      <div class="rank-label"><strong>${rankName(rank)}</strong><span>Rank ${rank}</span></div></div>
+    </div>
+    <button class="share" title="Copy profile link" aria-label="Share profile">${icon('share')}<span>Share</span></button>
+      <div class="experience">
+        <div><strong>Experience</strong><span><b>${number(player.xp)}</b> / ${number(next)} XP</span></div>
+        <progress aria-label="Progress to ${rankName(rank + 1)}" value="${player.xp - start}" max="${next - start}"></progress>
+        <small><span>${number(next - player.xp)} XP to <b>${rankName(rank + 1)}</b></span>${player === demo ? '' : freshness(player.updatedAt)}</small>
+      </div>
+      <div class="viewer" aria-label="Rotate tank" aria-valuemin="0" aria-valuemax="350">
+        ${player === demo ? `<img src="/assets/tank/0.webp" alt="Railgun on Hornet with Zeus paint" draggable="false" fetchpriority="high">
+        <span>${icon('rotate')} Drag to rotate</span>` : '<canvas width="1100" height="560" hidden></canvas><span>Loading tank…</span>'}
+      </div>
+      <div class="loadout" aria-label="Current equipment">${loadout(player)}</div>
+  </section>`
+}
+
+function stats(player) {
+  const stats = [
+    ['kills', 'Kills', number(player.kills)], ['deaths', 'Deaths', number(player.deaths)], ['ratio', 'K/D ratio', kd(player)],
+    ...(player === demo ? [
+      ['crystals', 'Crystals earned', number(player.crystals)], ['gold', 'Gold boxes', number(player.gold)],
+      ['time', 'Time played', `${Math.floor(player.minutes / 1440)}d ${Math.floor(player.minutes / 60) % 24}h`],
+    ] : [
+      ['garage', 'Garage items', number(player.items.length)], ['mines', 'Mines placed', number(player.minesPlaced)],
+      ['supplies', 'Supplies used', number(supplyTotal(player))],
+    ]),
+  ]
+  return `<section class="panel stats" aria-label="Lifetime statistics">${stats.map(([type, label, value]) => `
+    <div class="metric" data-stat="${type}">${icon(type)}<div><strong>${value}</strong><span>${label}</span></div></div>`).join('')}</section>`
+}
+
+const supplyTotal = player => player.supplies.reduce((sum, item) => sum + item[2], 0)
+
+function supplies(player) {
+  const total = supplyTotal(player)
+  const highest = Math.max(1, ...player.supplies.map(item => item[2]))
+  return `<section class="panel supplies">
+    <div class="section-title"><h2>${icon('supplies')}Supplies used</h2><strong>${number(total)}</strong></div>
+    ${player.supplies.map(([key, name, count]) => `<div class="supply ${key}">
+      ${itemImage(`items/${key}`)}<div><div><span>${name}</span><b>${number(count)}</b></div>
+      <progress aria-label="${name} uses" value="${count}" max="${highest}"></progress></div></div>`).join('')}
+  </section>`
+}
+
+function itemInfo(item, expanded = false) {
+  const { name, image, xp, minutes, protection, equipped, tier } = item
+  return `<div class="item-art">${equipped ? `<span class="equipped">${icon('check')}Equipped</span>` : ''}
+    ${tier ? `<span class="tier">${tier}</span>` : ''}${itemImage(image, !expanded)}</div>
+    <strong class="item-name" ${expanded ? 'id="details-title"' : ''}>${safe(name)}</strong>
+    ${protection ? `<span class="protection">${safe(protection)}</span>` : ''}
+    ${xp == null ? '' : `
+    <span class="item-data"><span>XP earned</span><b>${number(xp)}</b></span>
+    <span class="item-data"><span>Time played</span><b>${duration(minutes)}</b></span>
+    ${expanded ? `<span class="item-data"><span>XP per hour</span><b>${number(Math.round(xp * 60 / minutes))}</b></span>` : ''}`}`
+}
+
+function setupGarage(player, selected = 'Turrets', expanded = false) {
+  const list = document.querySelector('.items')
+  const tabs = document.querySelector('.categories')
+  const more = document.querySelector('.more')
+  tabs.innerHTML = Object.keys(player.garage).map(category => `<button>${category}</button>`).join('')
+  function update() {
+    const items = player.garage[selected]
+    tabs.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', button.textContent === selected))
+    list.innerHTML = items.slice(0, expanded ? items.length : 6).map(item => `
+      <button class="item ${item.equipped ? 'current' : ''}" data-category="${selected}" data-key="${safe(item.key)}">
+        ${itemInfo(item)}
+      </button>`).join('') || `<p class="empty">No ${selected.toLowerCase()} in this garage.</p>`
+    more.hidden = items.length <= 6
+    more.setAttribute('aria-expanded', expanded)
+    more.innerHTML = `${expanded ? 'Show less' : `View all ${items.length} ${selected.toLowerCase()}`} ${icon('down')}`
+  }
+  tabs.onclick = event => {
+    if (!event.target.matches('button')) return
+    selected = event.target.textContent
+    expanded = false
+    update()
+  }
+  more.onclick = () => {
+    expanded = !expanded
+    update()
+    if (!expanded) tabs.scrollIntoView({ block: 'nearest' })
+  }
+  main.onclick = event => {
+    const button = event.target.closest('[data-key]')
+    if (!button) return
+    const { category, key } = button.dataset
+    const item = player.garage[category].find(row => row.key === key)
+    showDialog(`<section class="item-detail">${itemInfo(item, true)}</section>`)
+  }
+  update()
+}
+
+function standings(player, rows, weekly) {
+  if (!rows) return '<p>Rankings are temporarily unavailable.</p>'
+  const position = rows.findIndex(row => row.username === player.username)
+  if (position === -1) return `<p>Not on ${weekly ? 'this week’s' : 'the all-time'} mine leaderboard.</p>`
+  const start = Math.max(0, Math.min(position - 1, rows.length - 3))
+  return rows.slice(start, start + 3).map(row => `
+    <a class="standing" href="${playerPath(row)}" ${row.username === player.username ? 'aria-current="page"' : ''}>
+      <span>#${row.rank}</span>${badge(row.playerRank)}<b>${safe(row.username)}</b>
+      <strong>${number(row.minesPlaced)} <small>mines${weekly ? ' this week' : ''}</small></strong>
+    </a>`).join('')
+}
+
+function setupStandings(player) {
+  for (const period of ['alltime', 'weekly']) {
+    const section = document.getElementById(period)
+    loadBoard(period).then(rows => { section.innerHTML = standings(player, rows, period === 'weekly') })
+  }
+}
+
+function profile(player) {
+  document.title = `${player.username} · Tanki Era`
+  document.querySelector('#profile-link').href = playerPath(player)
+  const selected = main.querySelector('.categories [aria-pressed=true]')?.textContent
+  const expanded = main.querySelector('.more')?.getAttribute('aria-expanded') === 'true'
+  main.innerHTML = `${hero(player)}${stats(player)}
+    <div class="lower">
+      <section class="panel garage">
+        <div class="section-title"><h2>${icon('garage')}Garage</h2><div class="categories" role="group" aria-label="Equipment category"></div></div>
+        <div class="items" aria-live="polite"></div><button class="more"></button>
+      </section>
+      ${supplies(player)}
+    </div>${player === demo ? '' : `
+    <div class="standings">
+      <section class="panel note"><h2>${icon('trophy')}All-time mine rankings</h2><div id="alltime"><p>Loading rankings…</p></div></section>
+      <section class="panel note"><h2>${icon('mines')}This week’s mine rankings</h2><div id="weekly"><p>Loading rankings…</p></div></section>
+    </div>`}`
+  main.querySelector('.share').onclick = () => share(player)
+  setupTank(player)
+  setupGarage(player, selected, expanded)
+  if (player !== demo) setupStandings(player)
+}
+
+function leaderboard() {
+  document.title = 'Mine leaderboard · Tanki Era'
+  main.innerHTML = `<section class="panel board">
+    <div class="section-title"><h1>${icon('trophy')}Mine leaderboard</h1><div class="categories" role="group" aria-label="Period">
+      <button data-period="alltime">All time</button><button data-period="weekly">This week</button>
+    </div></div><div class="table-wrap" aria-live="polite"></div></section>`
+  const table = main.querySelector('.table-wrap')
+  const buttons = main.querySelectorAll('[data-period]')
+  let selected
+  async function show(period) {
+    selected = period
+    table.innerHTML = '<p>Loading rankings…</p>'
+    buttons.forEach(button => button.setAttribute('aria-pressed', button.dataset.period === period))
+    const rows = await loadBoard(period)
+    if (period !== selected) return
+    if (!rows || !rows.length) {
+      table.innerHTML = `<p>${rows ? 'No mines placed yet.' : 'Leaderboard is unavailable. Try reloading.'}</p>`
+      return
+    }
+    table.innerHTML = `<table><thead><tr><th>#</th><th>Player</th><th>Rank</th><th>Kills</th><th>Deaths</th><th>K/D</th><th>Mines<span> placed</span></th></tr></thead>
+      <tbody>${rows.map(player => `<tr><td>${player.rank}</td>
+        <td><a href="${playerPath(player)}">${badge(player.playerRank)}<span>${safe(player.username)}</span></a></td>
+        <td>${rankName(player.playerRank)}</td><td>${number(player.kills)}</td><td>${number(player.deaths)}</td><td>${kd(player)}</td>
+        <td>${number(player.minesPlaced)}</td></tr>`).join('')}</tbody></table>`
+  }
+  buttons.forEach(button => button.onclick = () => show(button.dataset.period))
+  show('alltime')
+  refreshHourly(() => show(selected))
+}
+
+function refreshHourly(refresh) {
+  const offset = exportGrace + 10000 + Math.random() * 30000
+  function schedule() {
+    setTimeout(update, hour - (Date.now() - offset) % hour)
+  }
+  function update() {
+    if (document.hidden) {
+      document.addEventListener('visibilitychange', update, { once: true })
+      return
+    }
+    loadPlayers()
+    refresh()
+    schedule()
+  }
+  schedule()
+}
+
+async function start() {
+  const board = location.pathname === '/leaderboard'
+  document.querySelector(board ? '#board-link' : '#profile-link').setAttribute('aria-current', 'page')
+  if (board) return leaderboard()
+  if (location.pathname === '/demo/Perfect') return profile(demo)
+  main.innerHTML = '<p class="panel note">Loading profile…</p>'
+  let name
+  try {
+    name = location.pathname === '/' ? 'LoveSick' : decodeURIComponent(location.pathname.slice(8))
+  } catch {
+    name = ''
+  }
+  const path = `/api/player/${encodeURIComponent(name)}`
+  async function refresh() {
+    try {
+      const [row, catalog] = await Promise.all([loadJSON(path), loadJSON('/assets/garage/catalog.json').catch(() => ({}))])
+      profile(livePlayer(row, catalog))
+    } catch (error) {
+      const lastUpdate = main.querySelector('time')
+      if (lastUpdate && error.cause !== 404) {
+        lastUpdate.outerHTML = freshness(Date.parse(lastUpdate.dateTime) / 1000)
+        return
+      }
+      const missing = error.cause === 404
+      main.innerHTML = `<section class="panel note"><h1>${missing ? 'Player not found' : 'Profiles temporarily unavailable'}</h1>
+        <p>${missing ? 'Check the name or search for another player. New accounts appear after the hourly update.' : 'Try again later. You can still browse the mine leaderboard.'}</p>
+        <a href="/leaderboard">View leaderboard ${icon('arrow')}</a></section>`
+    }
+  }
+  await refresh()
+  refreshHourly(refresh)
+}
+
+start()

@@ -1,0 +1,25 @@
+[Unit]
+Description=Export public Tanki Era player profiles
+After=tanki-era-game.service
+ConditionPathExists=/opt/Tanki-Era/Server/Runtime/process-runtime/state.json
+
+[Service]
+Type=oneshot
+User=tanki-era
+Group=tanki-era
+StateDirectory=tanki-era-profiles
+StateDirectoryMode=0755
+WorkingDirectory=/opt/Tanki-Era/Server/Runtime
+ExecStart=/usr/bin/java -Xms8m -Xmx96m -XX:ActiveProcessorCount=1 -cp /usr/local/libexec/tanki-era/profiles:/opt/Tanki-Era/Server/Runtime/build/libs/server.jar ProfileExport process-runtime /var/lib/tanki-era-profiles/players.json
+TimeoutStartSec=60
+Nice=15
+CPUQuota=30%
+MemoryMax=256M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077

@@ -1,0 +1,9 @@
+[Unit]
+Description=Snapshot the two mine rankings for Tanki Era profiles
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B %h/Tanki-Era-Profiles/refresh_boards.py
+NoNewPrivileges=yes
+TimeoutStartSec=20
+Nice=15
