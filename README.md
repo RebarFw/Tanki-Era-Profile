@@ -3,6 +3,7 @@
 Run `python3 -B server.py` from this folder. The preview listens on `127.0.0.1:8765` and serves `public/` and read-only JSON routes. Frontend edits take effect on refresh. The preview has no database connection and never contacts the game on a visitor's behalf.
 
 - `/` opens LoveSick's profile. `/player/<username>` looks up an account case-insensitively, including those with no mine placements. `/api/players` lists names and XP for search. `/api/player/<username>` returns combat totals, XP, equipped and owned equipment with levels, five supply counters and `updatedAt` in Unix seconds.
+- Player details include a boolean `premium` flag. The exporter checks for a `premium_effect` subscription with at least one full second remaining at snapshot time. It keeps expiration times private. The profile uses the Premium rank image and label only when the flag is true.
 - `/leaderboard` displays all-time and weekly mine standings via `/api/alltime` and `/api/weekly`. Neither board is required to load a player.
 - `/demo/Perfect` is a separate sample. Per-item XP and time, lifetime crystals earned, gold boxes and total time played are not in the live export. Never substitute demo values or a private currency balance.
 

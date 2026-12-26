@@ -29,6 +29,7 @@ def profiles(snapshot):
         name = row['username']
         profile = {'username': name, 'xp': int(row['xp'])}
         index.append(profile.copy())
+        profile['premium'] = row.get('premium') is True
         profile.update(kills=int(row['kills']), deaths=int(row['deaths']))
         profile['supplies'] = {key: int(row['supplies'][key]) for key in SUPPLIES}
         profile['items'] = [

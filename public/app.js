@@ -29,7 +29,7 @@ const thresholds = [
 const rankName = level => ranks[level] ?? `Legend ${level - 30}`
 const rankXP = level => thresholds[level] ?? 1400000 + (level - 30) * 200000
 const rankFor = xp => xp >= thresholds[30] ? 30 + Math.floor((xp - thresholds[30]) / 200000) : Math.max(1, thresholds.findLastIndex(minimum => xp >= minimum))
-const badge = level => `<img class="rank" src="/assets/ranks/${Math.min(31, Number(level))}.png" alt="">`
+const badge = (level, premium = false) => `<img class="rank" src="/assets/ranks/${premium ? 'premium/' : ''}${Math.min(31, Number(level))}.png" alt="">`
 const categories = { weapon: 'Turrets', hull: 'Hulls', protection: 'Protections', paint: 'Paints' }
 const supplyNames = { health: 'Repair kit', armor: 'Double armor', double_damage: 'Double damage', n2o: 'Speed boost', mine: 'Mine' }
 const hour = 60 * 60 * 1000
@@ -231,7 +231,7 @@ function loadout(player) {
     const item = player.garage[category].find(item => item.equipped)
     if (!item) return `<div class="loadout-item"><span><small>${label}</small><strong>None</strong></span></div>`
     return `<button type="button" class="loadout-item" data-category="${category}" data-key="${safe(item.key)}" title="${safe(item.name)} ${item.tier}">
-      ${itemImage(item.tile || item.image)}
+      ${itemImage(item.image)}
       <span><small>${label}</small><strong>${safe(item.name)}${item.tier ? ` <em>${item.tier}</em>` : ''}</strong></span>
     </button>`
   }).join('')
@@ -249,10 +249,15 @@ function hero(player) {
   const rank = player.playerRank
   const start = rankXP(rank)
   const next = rankXP(rank + 1)
+  const premium = player.premium === true
   return `<section class="panel hero" aria-label="Player profile">
     <div class="identity">
-      ${badge(rank)}
-      <div><div class="name-line"><h1>${safe(player.username)}</h1>${player === demo ? '<span class="tag">Demo</span>' : ''}</div>
+      ${badge(rank, premium)}
+      <div><div class="name-line">
+        <h1>${safe(player.username)}</h1>
+        ${premium ? '<span class="tag premium">Premium</span>' : ''}
+        ${player === demo ? '<span class="tag">Demo</span>' : ''}
+      </div>
       <div class="rank-label"><strong>${rankName(rank)}</strong><span>Rank ${rank}</span></div></div>
     </div>
     <button class="share" title="Copy profile link" aria-label="Share profile">${icon('share')}<span>Share</span></button>

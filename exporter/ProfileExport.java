@@ -23,8 +23,11 @@ public final class ProfileExport {
     private static final String ACCOUNTS = """
         SELECT id, username, score, totalKills, totalDeaths, healthUsed, armorUsed,
                doubleDamageUsed, nitroUsed, minesUsed, equipment_weapon_id, equipment_hull_id,
-               equipment_paint_id, equipment_protection_slots
-        FROM PUBLIC.users
+               equipment_paint_id, equipment_protection_slots,
+               EXISTS (SELECT 1 FROM PUBLIC.garage_items s
+                       WHERE s.user_id = u.id AND s.dtype = 'subscription'
+                         AND s.itemName = 'premium_effect' AND s.endTime >= ?) AS premium
+        FROM PUBLIC.users u
         """;
     private static final String ITEMS = """
         SELECT user_id, dtype, itemName, modificationIndex FROM PUBLIC.garage_items
@@ -74,7 +77,7 @@ public final class ProfileExport {
         return settings;
     }
 
-    private static List<Map<String, Object>> profiles(int port) throws Exception {
+    private static List<Map<String, Object>> profiles(int port, Instant now) throws Exception {
         var profiles = new LinkedHashMap<Integer, Map<String, Object>>();
         var garages = new LinkedHashMap<Integer, List<List<Object>>>();
         var url = "jdbc:h2:tcp://127.0.0.1:" + port + "/./protanki-database;IFEXISTS=TRUE";
@@ -82,14 +85,19 @@ public final class ProfileExport {
             database.setReadOnly(true);
             database.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
             database.setAutoCommit(false);
-            try (var query = database.createStatement()) {
-                query.setQueryTimeout(10);
-                try (var rows = query.executeQuery(ACCOUNTS)) {
+            try (var accounts = database.prepareStatement(ACCOUNTS);
+                 var items = database.createStatement()) {
+                accounts.setQueryTimeout(10);
+                items.setQueryTimeout(10);
+                // The game requires at least one full second of Premium remaining.
+                accounts.setLong(1, now.plusSeconds(1).toEpochMilli());
+                try (var rows = accounts.executeQuery()) {
                     while (rows.next()) {
                         int id = rows.getInt("id");
                         var profile = new LinkedHashMap<String, Object>();
                         profile.put("username", rows.getString("username"));
                         profile.put("xp", rows.getInt("score"));
+                        profile.put("premium", rows.getBoolean("premium"));
                         profile.put("kills", rows.getInt("totalKills"));
                         profile.put("deaths", rows.getInt("totalDeaths"));
                         profile.put("supplies", Map.of(
@@ -110,7 +118,7 @@ public final class ProfileExport {
                         profiles.put(id, profile);
                     }
                 }
-                try (var rows = query.executeQuery(ITEMS)) {
+                try (var rows = items.executeQuery(ITEMS)) {
                     while (rows.next()) {
                         var garage = garages.get(rows.getInt("user_id"));
                         if (garage != null) garage.add(List.of(rows.getString("dtype"), rows.getString("itemName"),
@@ -129,9 +137,9 @@ public final class ProfileExport {
 
     public static void main(String[] args) throws Exception {
         var target = Path.of(args[1]);
-        long timestamp = Instant.now().getEpochSecond();
-        var players = profiles(databasePort(Path.of(args[0])));
-        var payload = JSON.toJson(Map.of("updatedAt", timestamp, "players", players));
+        var now = Instant.now();
+        var players = profiles(databasePort(Path.of(args[0])), now);
+        var payload = JSON.toJson(Map.of("updatedAt", now.getEpochSecond(), "players", players));
         var temporary = Files.createTempFile(target.getParent(), ".players-", ".tmp");
         try {
             Files.writeString(temporary, payload);

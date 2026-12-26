@@ -80,6 +80,7 @@ main { padding-top: 28px; display: grid; gap: 20px; grid-template-columns: minma
 h1 { font: 750 48px/1.07 var(--display); letter-spacing: -1.6px; overflow-wrap: anywhere; }
 .tag, .tier, .equipped { border-radius: 5px; letter-spacing: .8px; text-transform: uppercase; font-size: 10px; font-weight: 700; }
 .tag { border: 1px solid #405672; padding: 3px 7px; color: #b6c8dd; background: #21334a; margin-top: 6px; }
+.tag.premium { color: #ffdf97; background: linear-gradient(135deg, #792b23, #4a1b20); border-color: #b65b39; }
 .rank-label { gap: 12px; margin-top: 6px; color: #a9bad0; font-size: 14px; }
 .rank-label strong { font: 650 18px/1.35 var(--display); color: var(--gold); }
 .rank-label span { border-left: 1px solid #425269; padding-left: 12px; line-height: 15px; }
@@ -112,7 +113,6 @@ progress::-moz-progress-bar { background: var(--bar); border-radius: 9px; }
 .loadout-item:hover { border-color: var(--blue); background-color: #182b41; }
 .loadout-item img { width: 52px; height: 36px; object-fit: contain; filter: drop-shadow(0 3px 2px #0009) brightness(1.13); }
 .loadout-item[data-category="Paints"] { flex-grow: 1.1; }
-.loadout-item[data-category="Paints"] img { width: 36px; object-fit: cover; border-radius: 6px; border: 1px solid #4d6885; }
 .loadout-item small, .loadout-item strong { display: block; }
 .loadout-item small { color: var(--muted); font-size: 11px; margin-bottom: 1px; }
 .loadout-item strong { font: 650 15px/1.25 var(--display); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
@@ -252,7 +252,6 @@ tbody tr:hover { background: #1a283b; }
   .loadout-item { padding: 7px; }
   .loadout-item strong { font-size: 13px; }
   .loadout-item img { width: 36px; }
-  .loadout-item[data-category="Paints"] img { width: 30px; height: 30px; margin: 0; }
   .viewer { left: 49%; }
   .viewer span { bottom: 21px; }
   .stats { grid-template-columns: repeat(3, 1fr); row-gap: 22px; padding: 19px 0; }

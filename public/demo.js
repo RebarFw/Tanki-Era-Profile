@@ -48,6 +48,5 @@ for (const [category, rows] of Object.entries(demo.garage)) {
     key, name, xp, minutes, image: `items/${key}`, equipped: demo.equipped[category] === key,
     tier: category === 'Paints' ? '' : 'M3',
     protection: protection ? `50% vs ${protection}` : '',
-    tile: category === 'Paints' ? `items/${key}-tile` : null,
   }))
 }
