@@ -304,7 +304,7 @@ function supplies(player) {
 
 function itemInfo(item, expanded = false) {
   const { name, image, xp, minutes, protection, equipped, tier } = item
-  return `<div class="item-art">${equipped ? `<span class="equipped">${icon('check')}Equipped</span>` : ''}
+  return `<div class="item-art${protection ? ' protection-art' : ''}">${equipped ? `<span class="equipped">${icon('check')}Equipped</span>` : ''}
     ${tier ? `<span class="tier">${tier}</span>` : ''}${itemImage(image, !expanded)}</div>
     <strong class="item-name" ${expanded ? 'id="details-title"' : ''}>${safe(name)}</strong>
     ${protection ? `<span class="protection">${safe(protection)}</span>` : ''}

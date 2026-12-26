@@ -45,7 +45,8 @@ export const demo = {
 
 for (const [category, rows] of Object.entries(demo.garage)) {
   demo.garage[category] = rows.map(([key, name, xp, minutes, protection]) => ({
-    key, name, xp, minutes, image: `items/${key}`, equipped: demo.equipped[category] === key,
+    key, name, xp, minutes, equipped: demo.equipped[category] === key,
+    image: protection ? `garage/items/protection_${key}-3` : `items/${key}`,
     tier: category === 'Paints' ? '' : 'M3',
     protection: protection ? `50% vs ${protection}` : '',
   }))

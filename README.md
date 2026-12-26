@@ -19,7 +19,9 @@ For a new deployment, compile `exporter/ProfileExport.java` using JDK 21 with `j
 
 ## Garage assets
 
-The live tank is rendered on the user's device at load and on rotation, not by the game server. `public/assets/garage` is prebuilt. To rebuild after a game asset change, run `python3 tools/build_catalog.py <extracted-assets-root> <battle-feed-icons-directory>` with Pillow installed. The root must contain `garage/items` and `static/original`. The builder prepares level-specific previews, protection values, model geometry and textures, and static swatches using the first frame of animated paints. It is not part of the hourly export.
+The live tank is rendered on the user's device at load and on rotation. `public/assets/garage` is prebuilt. To rebuild after a game asset change, run `python3 tools/build_catalog.py <extracted-assets-root>` with Pillow installed. The root must contain `garage/items` and `static/original`. The builder prepares level-specific previews, protection values, model geometry and textures, and static swatches using the first frame of animated paints. It runs separately from the hourly export.
+
+Run `python3 tools/build_catalog.py <extracted-assets-root> --protections-only` to refresh protection images without rewriting the catalog or other assets. Each preview combines the level's original frame with the client's Garage symbol from `tools/protection_icons/<item-id>.png`. To refresh a symbol, render `ProtectionModules.preview(new BitmapData(112, 108, true, 0), {name: itemId})` in the client and save the full transparent canvas. This preserves the glow and placement, including the individual Admin, Helper and Premium shield colors. The demo uses the same M3 previews as live profiles.
 
 ## Start the profile API at boot
 

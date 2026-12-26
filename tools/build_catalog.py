@@ -9,6 +9,7 @@ from PIL import Image, ImageChops, ImageEnhance
 
 
 OUTPUT = Path(__file__).resolve().parents[1] / 'public/assets/garage'
+PROTECTION_ICONS = Path(__file__).with_name('protection_icons')
 SOURCES = {'all': 'all damage', 'mine': 'Mines', 'flamethrower': 'Firebird'}
 
 
@@ -52,13 +53,12 @@ def paint_tile(folder):
     raise ValueError(f'No paint in {folder}')
 
 
-def thumbnail(folder, icons, source):
+def thumbnail(folder, protection=None):
     preview = image(folder)
-    icon = icons / f'{source}.png'
-    if source and icon.exists():
-        overlay = Image.open(icon).convert('RGBA')
-        overlay = overlay.resize((overlay.width * 2, overlay.height * 2), Image.Resampling.LANCZOS)
-        preview.alpha_composite(overlay, ((preview.width - overlay.width) // 2, (preview.height - overlay.height) // 2))
+    if protection:
+        # The client's preview includes the symbol's glow, position and special shield tint.
+        with Image.open(PROTECTION_ICONS / f'{protection}.png') as overlay:
+            return Image.alpha_composite(preview, overlay.convert('RGBA'))
     bounds = preview.getchannel('A').point(lambda value: 255 if value > 40 else 0).getbbox()
     preview = preview.crop(bounds)
     preview.thumbnail((340, 220), Image.Resampling.LANCZOS)
@@ -134,12 +134,14 @@ def build_model(folder, part, model):
     packed.save(OUTPUT / 'models' / f'{model}.webp', quality=94)
 
 
-def build(root, icons):
-    for directory in ('items', 'models', 'paints'):
+def build(root, protections_only=False):
+    categories = ('protections',) if protections_only else ('weapons', 'hulls', 'paints', 'protections')
+    directories = ('items',) if protections_only else ('items', 'models', 'paints')
+    for directory in directories:
         (OUTPUT / directory).mkdir(exist_ok=True, parents=True)
     catalog = {}
     models = set()
-    for category in ('weapons', 'hulls', 'paints', 'protections'):
+    for category in categories:
         for path in sorted((root / 'garage/items' / category).glob('*.json')):
             item = read_json(path)
             key = item['id']
@@ -148,6 +150,7 @@ def build(root, icons):
             name = item['name']
             entry = {'name': name if isinstance(name, str) else name['en'], 'levels': []}
             source = item.get('damageSource')
+            protection = key if category == 'protections' else None
             if source:
                 entry['against'] = SOURCES.get(source, source.title())
             if category == 'paints':
@@ -158,8 +161,8 @@ def build(root, icons):
             for index in range(len(levels)):
                 spec = levels[str(index)]
                 preview = levels['0'] if key == 'juggernaut' and index > 1 else spec
-                art = thumbnail(resource(root, preview['previewResourceId']), icons, source)
-                art.save(OUTPUT / 'items' / f'{key}-{index}.webp', quality=94)
+                art = thumbnail(resource(root, preview['previewResourceId']), protection)
+                art.save(OUTPUT / 'items' / f'{key}-{index}.webp', quality=94, lossless=bool(protection))
                 level = {}
                 if source:
                     level['resistance'] = spec['resistance']
@@ -170,8 +173,11 @@ def build(root, icons):
                         models.add(model)
                 entry['levels'].append(level)
             catalog[key] = entry
-    if not catalog or not models:
+    if not catalog or (not protections_only and not models):
         raise ValueError('Missing garage assets')
+    if protections_only:
+        print(f'{len(catalog)} protection items')
+        return
     write_json(OUTPUT / 'catalog.json', catalog)
     print(f'{len(catalog)} items, {len(models)} unique models')
 
@@ -179,6 +185,8 @@ def build(root, icons):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('root', type=Path)
-    parser.add_argument('icons', type=Path)
+    parser.add_argument('icons', nargs='?', help='Legacy battle-feed icon directory, now ignored')
+    parser.add_argument('--protections-only', action='store_true',
+                        help='Refresh protection images without changing the catalog or other assets')
     args = parser.parse_args()
-    build(args.root, args.icons)
+    build(args.root, args.protections_only)
