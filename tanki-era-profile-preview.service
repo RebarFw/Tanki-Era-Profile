@@ -1,0 +1,12 @@
+[Unit]
+Description=Tanki Era profile website
+
+[Service]
+WorkingDirectory=%h/Tanki-Era-Profiles
+ExecStart=/usr/bin/python3 -B server.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

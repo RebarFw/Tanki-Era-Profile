@@ -3,6 +3,10 @@ Description=Snapshot the two mine rankings for Tanki Era profiles
 
 [Service]
 Type=oneshot
+Restart=on-failure
+RestartSec=15s
+RestartSteps=4
+RestartMaxDelaySec=4min
 ExecStart=/usr/bin/python3 -B %h/Tanki-Era-Profiles/refresh_boards.py
 NoNewPrivileges=yes
 TimeoutStartSec=20
