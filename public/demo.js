@@ -47,7 +47,7 @@ for (const [category, rows] of Object.entries(demo.garage)) {
   demo.garage[category] = rows.map(([key, name, xp, minutes, protection]) => ({
     key, name, xp, minutes, equipped: demo.equipped[category] === key,
     image: protection ? `garage/items/protection_${key}-3` : `items/${key}`,
-    tier: category === 'Paints' ? '' : 'M3',
+    level: category === 'Paints' ? 0 : 3, tier: category === 'Paints' ? '' : 'M3',
     protection: protection ? `50% vs ${protection}` : '',
   }))
 }

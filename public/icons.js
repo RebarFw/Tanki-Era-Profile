@@ -1,4 +1,6 @@
 const paths = {
+  pause: '<path d="M8 5v14m8-14v14" stroke-width="4"/>',
+  play: '<path d="M6 4v16l13-8z" fill="currentColor"/>',
   user: '<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/>',
   trophy: '<path d="M6 3h12v6a6 6 0 0 1-12 0zm0 2H2v2a5 5 0 0 0 5 5m11-7h4v2a5 5 0 0 1-5 5m-5 3v4m-5 2h10m-8 0 1-2h4l1 2"/>',
   search: '<circle cx="10.5" cy="10.5" r="7.3"/><path d="m16 16 5 5"/>',

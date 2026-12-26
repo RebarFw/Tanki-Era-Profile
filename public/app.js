@@ -53,8 +53,7 @@ function livePlayer(row, catalog) {
       key, name: entry?.name ?? key.replaceAll('_', ' '),
       equipped: Array.isArray(active) ? active.includes(key) : active === key,
       image: spec ? `garage/items/${key}-${level}` : null,
-      tile: spec && kind === 'paint' ? `garage/paints/${key}` : null,
-      model: spec?.model,
+      level,
       tier: entry?.levels?.length > 1 ? `M${level}` : '',
       protection: spec?.resistance != null ? `${spec.resistance}% vs ${entry.against}` : '',
     })
@@ -168,61 +167,133 @@ async function share(player) {
   }
 }
 
-async function setupTank(player) {
-  const viewer = document.querySelector('.viewer')
-  const image = viewer.querySelector('img')
-  let draw
-  if (player === demo) {
-    draw = angle => { image.src = `/assets/tank/${angle / 10}.webp` }
-  } else {
-    const [turret, hull, paint] = ['Turrets', 'Hulls', 'Paints'].map(category => player.garage[category].find(item => item.equipped))
-    try {
-      if (!hull?.model || !turret?.model || !paint?.tile) throw new Error('Missing equipment')
-      const canvas = viewer.querySelector('canvas')
-      draw = await tankRenderer(canvas, hull.model, turret.model, paint.key)
-      draw(0)
-      canvas.hidden = false
-      viewer.querySelector('span').innerHTML = `${icon('rotate')} Drag to rotate`
-    } catch {
-      viewer.classList.add('unavailable')
-      viewer.innerHTML = `${itemImage(turret?.image)}<span>Tank preview unavailable</span>`
-      return
-    }
+const tankView = `<div class="viewer">
+  <div class="turntable" aria-label="Rotate tank" aria-valuemin="0" aria-valuemax="359">
+    <canvas></canvas>
+  </div>
+  <span>Loading tank…</span>
+</div>`
+let tankSession
+
+async function setupTank(viewer, player, catalog, signal, previewPaint) {
+  const slider = viewer.querySelector('.turntable')
+  const canvas = viewer.querySelector('canvas')
+  const label = viewer.querySelector('span')
+  const equipped = category => player.garage[category].find(item => item.equipped)
+  const turret = equipped('Turrets')
+  const hull = equipped('Hulls')
+  const paint = previewPaint ?? equipped('Paints')
+  const model = item => item && catalog[item.key]?.levels[item.level]?.model
+  let renderer
+  try {
+    if (!model(hull) || !model(turret) || !paint) throw new Error('Missing equipment')
+    canvas.width = Math.min(840, Math.max(560, Math.round(viewer.clientWidth * Math.max(1.3, devicePixelRatio))))
+    canvas.height = Math.round(canvas.width * 560 / 1100)
+    renderer = await tankRenderer(canvas, model(hull), model(turret), paint.key)
+    if (signal.aborted) return
+    renderer.draw(0)
+    label.innerHTML = `${icon('rotate')} Drag to rotate`
+  } catch {
+    if (signal.aborted) return
+    viewer.classList.add('unavailable')
+    const fallback = previewPaint?.image ?? (player === demo ? 'tank/0' : turret?.image)
+    viewer.innerHTML = `${itemImage(fallback)}<span>Tank preview unavailable</span>`
+    return
   }
-  viewer.tabIndex = 0
-  viewer.setAttribute('role', 'slider')
-  viewer.setAttribute('aria-valuenow', '0')
-  let frame = 0
+
+  let angle = 0
   let drag = null
-  let pending = false
-  function rotate(next) {
-    if (next === frame) return
-    frame = (next % 36 + 36) % 36
-    viewer.setAttribute('aria-valuenow', frame * 10)
-    if (pending) return
-    pending = true
-    requestAnimationFrame(() => {
-      draw(frame * 10)
-      pending = false
-    })
+  let pending = 0
+  let visible = false
+  let elapsed = 0
+  let previousTime
+  const animation = catalog[paint.key]?.animation
+  const motion = matchMedia('(prefers-reduced-motion: reduce)')
+  let playing = !motion.matches
+  let requested = false
+  let ready = false
+
+  function canDraw() {
+    return visible && !document.hidden && !signal.aborted && details.open === Boolean(previewPaint)
   }
-  viewer.onpointerdown = event => {
+  function requestDraw() {
+    if (!pending && canDraw()) pending = requestAnimationFrame(update)
+  }
+  function update(time) {
+    pending = 0
+    if (!canDraw()) return
+    const animate = ready && playing
+    if (animate && previousTime != null) elapsed += time - previousTime
+    previousTime = animate ? time : null
+    const index = ready ? Math.floor(elapsed * animation.fps / 1000) % animation.frames : 0
+    renderer.draw(angle, index)
+    if (animate) requestDraw()
+  }
+
+  slider.tabIndex = 0
+  slider.setAttribute('role', 'slider')
+  slider.setAttribute('aria-valuenow', '0')
+  function rotate(value) {
+    angle = (value % 360 + 360) % 360
+    slider.setAttribute('aria-valuenow', Math.round(angle) % 360)
+    requestDraw()
+  }
+  slider.onpointerdown = event => {
     if (!event.isPrimary || event.button !== 0) return
-    viewer.setPointerCapture(event.pointerId)
-    drag = { start: event.clientX, frame }
+    slider.setPointerCapture(event.pointerId)
+    drag = { id: event.pointerId, x: event.clientX, angle, degreesPerPixel: 360 / Math.max(420, slider.clientWidth * 1.15) }
   }
-  viewer.onpointermove = event => {
-    if (drag && event.isPrimary) rotate(drag.frame + Math.round((event.clientX - drag.start) / 9))
+  slider.onpointermove = event => {
+    if (event.pointerId === drag?.id) rotate(drag.angle + (event.clientX - drag.x) * drag.degreesPerPixel)
   }
-  viewer.onlostpointercapture = () => drag = null
-  viewer.onkeydown = event => {
-    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') rotate(frame + 1)
-    else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') rotate(frame - 1)
+  slider.onlostpointercapture = () => drag = null
+  slider.onkeydown = event => {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') rotate(angle + 10)
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') rotate(angle - 10)
     else if (event.key === 'Home') rotate(0)
-    else if (event.key === 'End') rotate(35)
+    else if (event.key === 'End') rotate(359)
     else return
     event.preventDefault()
   }
+
+  function syncPlayback() {
+    previousTime = null
+    if (animation && playing && canDraw() && !requested) {
+      requested = true
+      renderer.loadAnimation(animation).then(() => {
+        ready = true
+        requestDraw()
+      }).catch(() => toggle.remove()) // Keep the first frame if the animation is unavailable.
+    }
+    requestDraw()
+  }
+  const toggle = document.createElement('button')
+  if (animation) {
+    function setPlaying(value) {
+      playing = value
+      toggle.innerHTML = icon(playing ? 'pause' : 'play')
+      toggle.title = playing ? 'Pause paint animation' : 'Play paint animation'
+      toggle.setAttribute('aria-label', toggle.title)
+      syncPlayback()
+    }
+    toggle.type = 'button'
+    toggle.className = 'paint-toggle'
+    toggle.onclick = () => setPlaying(!playing)
+    label.append(toggle)
+    setPlaying(playing)
+    motion.addEventListener('change', () => setPlaying(!motion.matches), { signal })
+  }
+  const observer = new IntersectionObserver(entries => {
+    visible = entries.at(-1).isIntersecting
+    syncPlayback()
+  })
+  observer.observe(viewer)
+  document.addEventListener('visibilitychange', syncPlayback, { signal })
+  if (!previewPaint) details.addEventListener('close', syncPlayback, { signal })
+  signal.addEventListener('abort', () => {
+    observer.disconnect()
+    cancelAnimationFrame(pending)
+  })
 }
 
 function loadout(player) {
@@ -266,10 +337,7 @@ function hero(player) {
         <progress aria-label="Progress to ${rankName(rank + 1)}" value="${player.xp - start}" max="${next - start}"></progress>
         <small><span>${number(next - player.xp)} XP to <b>${rankName(rank + 1)}</b></span>${player === demo ? '' : freshness(player.updatedAt)}</small>
       </div>
-      <div class="viewer" aria-label="Rotate tank" aria-valuemin="0" aria-valuemax="350">
-        ${player === demo ? `<img src="/assets/tank/0.webp" alt="Railgun on Hornet with Zeus paint" draggable="false" fetchpriority="high">
-        <span>${icon('rotate')} Drag to rotate</span>` : '<canvas width="1100" height="560" hidden></canvas><span>Loading tank…</span>'}
-      </div>
+      ${tankView}
       <div class="loadout" aria-label="Current equipment">${loadout(player)}</div>
   </section>`
 }
@@ -302,10 +370,10 @@ function supplies(player) {
   </section>`
 }
 
-function itemInfo(item, expanded = false) {
+function itemInfo(item, { expanded = false, preview = false } = {}) {
   const { name, image, xp, minutes, protection, equipped, tier } = item
-  return `<div class="item-art${protection ? ' protection-art' : ''}">${equipped ? `<span class="equipped">${icon('check')}Equipped</span>` : ''}
-    ${tier ? `<span class="tier">${tier}</span>` : ''}${itemImage(image, !expanded)}</div>
+  return `<div class="item-art${protection ? ' protection-art' : ''}${preview ? ' paint-preview' : ''}">${equipped ? `<span class="equipped">${icon('check')}Equipped</span>` : ''}
+    ${tier ? `<span class="tier">${tier}</span>` : ''}${preview ? tankView : itemImage(image, !expanded)}</div>
     <strong class="item-name" ${expanded ? 'id="details-title"' : ''}>${safe(name)}</strong>
     ${protection ? `<span class="protection">${safe(protection)}</span>` : ''}
     ${xp == null ? '' : `
@@ -314,7 +382,7 @@ function itemInfo(item, expanded = false) {
     ${expanded ? `<span class="item-data"><span>XP per hour</span><b>${number(Math.round(xp * 60 / minutes))}</b></span>` : ''}`}`
 }
 
-function setupGarage(player, selected = 'Turrets', expanded = false) {
+function setupGarage(player, catalog, selected = 'Turrets', expanded = false) {
   const list = document.querySelector('.items')
   const tabs = document.querySelector('.categories')
   const more = document.querySelector('.more')
@@ -346,7 +414,16 @@ function setupGarage(player, selected = 'Turrets', expanded = false) {
     if (!button) return
     const { category, key } = button.dataset
     const item = player.garage[category].find(row => row.key === key)
-    showDialog(`<section class="item-detail">${itemInfo(item, true)}</section>`)
+    const preview = category === 'Paints' && !!catalog[key]?.animation
+    showDialog(`<section class="item-detail">${itemInfo(item, { expanded: true, preview })}</section>`)
+    if (preview) {
+      const session = new AbortController()
+      setupTank(details.querySelector('.viewer'), player, catalog, session.signal, item)
+      details.addEventListener('close', () => {
+        session.abort()
+        details.replaceChildren()
+      }, { once: true })
+    }
   }
   update()
 }
@@ -370,7 +447,7 @@ function setupStandings(player) {
   }
 }
 
-function profile(player) {
+function profile(player, catalog) {
   document.title = `${player.username} · Tanki Era`
   document.querySelector('#profile-link').href = playerPath(player)
   const selected = main.querySelector('.categories [aria-pressed=true]')?.textContent
@@ -388,8 +465,10 @@ function profile(player) {
       <section class="panel note"><h2>${icon('mines')}This week’s mine rankings</h2><div id="weekly"><p>Loading rankings…</p></div></section>
     </div>`}`
   main.querySelector('.share').onclick = () => share(player)
-  setupTank(player)
-  setupGarage(player, selected, expanded)
+  tankSession?.abort()
+  tankSession = new AbortController()
+  setupTank(main.querySelector('.viewer'), player, catalog, tankSession.signal)
+  setupGarage(player, catalog, selected, expanded)
   if (player !== demo) setupStandings(player)
 }
 
@@ -440,11 +519,13 @@ function refreshHourly(refresh) {
   schedule()
 }
 
+const loadCatalog = () => loadJSON('/assets/garage/catalog.json?v=3').catch(() => ({}))
+
 async function start() {
   const board = location.pathname === '/leaderboard'
   document.querySelector(board ? '#board-link' : '#profile-link').setAttribute('aria-current', 'page')
   if (board) return leaderboard()
-  if (location.pathname === '/demo/Perfect') return profile(demo)
+  if (location.pathname === '/demo/Perfect') return profile(demo, await loadCatalog())
   main.innerHTML = '<p class="panel note">Loading profile…</p>'
   let name
   try {
@@ -455,14 +536,15 @@ async function start() {
   const path = `/api/player/${encodeURIComponent(name)}`
   async function refresh() {
     try {
-      const [row, catalog] = await Promise.all([loadJSON(path), loadJSON('/assets/garage/catalog.json').catch(() => ({}))])
-      profile(livePlayer(row, catalog))
+      const [row, catalog] = await Promise.all([loadJSON(path), loadCatalog()])
+      profile(livePlayer(row, catalog), catalog)
     } catch (error) {
       const lastUpdate = main.querySelector('time')
       if (lastUpdate && error.cause !== 404) {
         lastUpdate.outerHTML = freshness(Date.parse(lastUpdate.dateTime) / 1000)
         return
       }
+      tankSession?.abort()
       const missing = error.cause === 404
       main.innerHTML = `<section class="panel note"><h1>${missing ? 'Player not found' : 'Profiles temporarily unavailable'}</h1>
         <p>${missing ? 'Check the name or search for another player. New accounts appear after the hourly update.' : 'Try again later. You can still browse the mine leaderboard.'}</p>

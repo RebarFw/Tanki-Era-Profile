@@ -1,8 +1,12 @@
-const assets = '/assets/garage'
+const assets = new URL('./assets/garage', import.meta.url)
 const textureSize = 1024
 const textureMask = textureSize - 1
 const pitch = 16 * Math.PI / 180
 const distance = 1570
+const pitchSin = Math.sin(pitch)
+const pitchCos = Math.cos(pitch)
+const tileSize = 256
+const tileMask = tileSize - 1
 
 async function loadImage(path) {
   const image = new Image()
@@ -16,65 +20,59 @@ async function loadPart(model) {
   const [geometry, surface] = await Promise.all([
     fetch(`${path}.json?v=2`).then(response => response.json()), loadImage(`${path}.webp`),
   ])
-  return { ...geometry, surface }
-}
-
-function paintTexture(surface, paint) {
+  // The model texture packs fixed detail above the mask that admits paint.
   const sheet = document.createElement('canvas')
-  sheet.width = sheet.height = textureSize
+  sheet.width = textureSize
+  sheet.height = textureSize * 2
   const context = sheet.getContext('2d', { willReadFrequently: true })
-  const pixels = () => context.getImageData(0, 0, textureSize, textureSize).data
-  const half = textureSize / 2
-  for (const left of [0, half]) {
-    for (const top of [0, half]) context.drawImage(paint, left, top, half, half)
-  }
-  const colors = pixels()
-  context.drawImage(surface, 0, 0, textureSize, textureSize * 2)
-  const detail = pixels()
-  context.drawImage(surface, 0, -textureSize, textureSize, textureSize * 2)
-  const light = pixels()
-  for (let offset = 0; offset < colors.length; offset += 4) {
-    const gain = light[offset] / 80
-    colors[offset] = colors[offset] * gain + detail[offset] * .95
-    colors[offset + 1] = colors[offset + 1] * gain + detail[offset + 1] * 1.05
-    colors[offset + 2] = colors[offset + 2] * gain + detail[offset + 2] * 1.13
-  }
-  return colors
+  context.drawImage(surface, 0, 0, sheet.width, sheet.height)
+  const detail = context.getImageData(0, 0, textureSize, textureSize).data
+  const mask = context.getImageData(0, textureSize, textureSize, textureSize).data
+  for (let i = 0; i < mask.length; i += 4) detail[i + 3] = mask[i]
+  return { ...geometry, detail }
 }
 
-function project(vertices, angle, origin) {
+// A fixed camera encloses the swept volume of the assembled tank. Re-fitting the
+// current silhouette would shift the pivot and zoom as the barrel turns.
+function camera(parts, width, height) {
+  let extent = 0
+  let top = Infinity
+  let bottom = -Infinity
+  for (const { vertices } of parts) {
+    for (const [x, y, z] of vertices) {
+      const radius = Math.hypot(x, y)
+      const depth = distance - z * pitchSin
+      const range = radius * pitchCos
+      extent = Math.max(extent, radius * distance / Math.sqrt(depth * depth - range * range))
+      top = Math.min(top, (-z * pitchCos - radius * pitchSin) * distance / (depth + range))
+      bottom = Math.max(bottom, (-z * pitchCos + radius * pitchSin) * distance / (depth - range))
+    }
+  }
+  const scale = Math.min(width / 910, width * .445 / extent, height * .74 / (bottom - top))
+  return { x: width / 2, y: height * .52 - (top + bottom) * scale / 2, scale }
+}
+
+function project(vertices, angle, camera) {
   const yaw = (angle - 49) * Math.PI / 180
   const sine = Math.sin(yaw)
   const cosine = Math.cos(yaw)
-  return vertices.map(([coordX, coordY, coordZ, texU, texV]) => {
-    const horizontal = coordX + origin[0]
-    const forward = coordY + origin[1]
-    const height = coordZ + origin[2] - 94
-    const along = horizontal * sine + forward * cosine
-    const right = -horizontal * cosine + forward * sine
-    const up = height * Math.cos(pitch) - along * Math.sin(pitch)
-    const depth = along * Math.cos(pitch) + height * Math.sin(pitch)
+  return vertices.map(([x, y, z, texU, texV]) => {
+    const along = x * sine + y * cosine
+    const right = -x * cosine + y * sine
+    const up = z * pitchCos - along * pitchSin
+    const depth = along * pitchCos + z * pitchSin
     const zoom = distance / (distance - depth)
-    return { right, up, depth, zoom, screenX: right * zoom, screenY: -up * zoom,
-      texU: texU * zoom * textureSize, texV: texV * zoom * textureSize }
+    return {
+      right, up, depth, zoom,
+      screenX: camera.x + right * zoom * camera.scale,
+      screenY: camera.y - up * zoom * camera.scale,
+      texU: texU * zoom * textureSize, texV: texV * zoom * textureSize,
+    }
   })
 }
 
-function fit(points, width, height) {
-  const horizontal = points.map(point => point.screenX)
-  const vertical = points.map(point => point.screenY)
-  const left = Math.min(...horizontal)
-  const right = Math.max(...horizontal)
-  const top = Math.min(...vertical)
-  const bottom = Math.max(...vertical)
-  const scale = Math.min(width / 910, width * .88 / (right - left), height * .735 / (bottom - top))
-  for (const point of points) {
-    point.screenX = (point.screenX - (left + right) / 2) * scale + width / 2
-    point.screenY = (point.screenY - (top + bottom) / 2) * scale + height * .52
-  }
-}
-
-function triangle(frame, depth, texture, first, second, third) {
+function triangle(buffers, detail, first, second, third) {
+  const { frame, depth, mask, uv } = buffers
   const { width, data } = frame
   const deltaX = second.screenX - first.screenX
   const deltaY = second.screenY - first.screenY
@@ -99,56 +97,139 @@ function triangle(frame, depth, texture, first, second, third) {
   const shine = rim * (.5 + .6 * above) * .52
   const light = 1.32 * (.63 + above * .37 + facing * .11 + .3 * Math.max(0, -normalX / length)) + .1 * rim
 
-  const left = Math.floor(Math.min(first.screenX, second.screenX, third.screenX))
-  const right = Math.ceil(Math.max(first.screenX, second.screenX, third.screenX))
-  const top = Math.floor(Math.min(first.screenY, second.screenY, third.screenY))
-  const bottom = Math.ceil(Math.max(first.screenY, second.screenY, third.screenY))
+  // Walk only the covered spans. Interpolate inverse depth and UVs in screen
+  // space, then divide by the interpolated zoom for perspective-correct paint.
+  let a = first, b = second, c = third
+  if (a.screenY > b.screenY) [a, b] = [b, a]
+  if (b.screenY > c.screenY) [b, c] = [c, b]
+  if (a.screenY > b.screenY) [a, b] = [b, a]
+  const slope = (from, to) => from.screenY === to.screenY ? 0 : (to.screenX - from.screenX) / (to.screenY - from.screenY)
+  const long = slope(a, c)
+  const upper = slope(a, b)
+  const lower = slope(b, c)
+  const dx = key => ((second[key] - first[key]) * stepY - (third[key] - first[key]) * deltaY) / area
+  const dy = key => ((third[key] - first[key]) * deltaX - (second[key] - first[key]) * stepX) / area
+  const zoomX = dx('zoom'), zoomY = dy('zoom')
+  const uX = dx('texU'), uY = dy('texU')
+  const vX = dx('texV'), vY = dy('texV')
+  const top = Math.max(0, Math.ceil(a.screenY))
+  const bottom = Math.min(frame.height, Math.ceil(c.screenY))
   for (let row = top; row < bottom; row++) {
+    const x0 = a.screenX + (row - a.screenY) * long
+    const x1 = row < b.screenY ? a.screenX + (row - a.screenY) * upper : b.screenX + (row - b.screenY) * lower
+    const left = Math.max(0, Math.ceil(Math.min(x0, x1)))
+    const right = Math.min(width, Math.ceil(Math.max(x0, x1)))
     const vertical = row - first.screenY
+    const startZoom = first.zoom + vertical * zoomY
+    const startU = first.texU + vertical * uY
+    const startV = first.texV + vertical * vY
     for (let column = left; column < right; column++) {
       const horizontal = column - first.screenX
-      const weightB = (horizontal * stepY - vertical * stepX) / area
-      const weightC = (vertical * deltaX - horizontal * deltaY) / area
-      const weightA = 1 - weightB - weightC
-      if (weightA < -.00001 || weightB < -.00001 || weightC < -.00001) continue
-      const zoom = first.zoom * weightA + second.zoom * weightB + third.zoom * weightC
+      const zoom = startZoom + horizontal * zoomX
       const pixel = row * width + column
       if (zoom < depth[pixel]) continue
       depth[pixel] = zoom
-      const texU = (first.texU * weightA + second.texU * weightB + third.texU * weightC) / zoom
-      const texV = (first.texV * weightA + second.texV * weightB + third.texV * weightC) / zoom
-      const sample = ((texV & textureMask) * textureSize + (texU & textureMask)) * 4
+      const u = ((startU + horizontal * uX) / zoom) & textureMask
+      const v = ((startV + horizontal * vX) / zoom) & textureMask
+      const sample = (v * textureSize + u) * 4
       const offset = pixel * 4
-      data[offset] = texture[sample] * light + shine * 26 - 12
-      data[offset + 1] = texture[sample + 1] * light + shine * 107 - 8
-      data[offset + 2] = texture[sample + 2] * light + shine * 163 - 5
+      data[offset] = detail[sample] * .95 * light + shine * 26 - 12
+      data[offset + 1] = detail[sample + 1] * 1.05 * light + shine * 107 - 8
+      data[offset + 2] = detail[sample + 2] * 1.13 * light + shine * 163 - 5
       data[offset + 3] = 255
+      mask[pixel] = detail[sample + 3] * light / 80
+      // Each paint tile spans 512 of the 1024 detail texels and repeats twice.
+      uv[pixel] = (((v >> 1) & tileMask) * tileSize + ((u >> 1) & tileMask)) * 4
     }
   }
 }
 
+function paintSampler() {
+  const sheet = document.createElement('canvas')
+  sheet.width = sheet.height = tileSize
+  const context = sheet.getContext('2d', { willReadFrequently: true })
+  return (image, index, width = image.width, height = image.height) => {
+    const columns = image.width / width
+    const x = (index % columns) * width
+    const y = Math.floor(index / columns) * height
+    // A one-pixel frame fills the whole tank with a single color.
+    context.imageSmoothingEnabled = width !== 1
+    context.drawImage(image, x, y, width, height, 0, 0, tileSize, tileSize)
+    return context.getImageData(0, 0, tileSize, tileSize).data
+  }
+}
+
 export async function tankRenderer(canvas, hull, turret, paint) {
-  const [base, head, tile] = await Promise.all([
+  const [base, head, still] = await Promise.all([
     loadPart(hull), loadPart(turret), loadImage(`${assets}/paints/${paint}.webp`),
   ])
-  const parts = [base, head].map(part => ({
-    vertices: part.vertices, faces: part.faces, texture: paintTexture(part.surface, tile),
-    origin: part === base ? [0, 0, 0] : base.mount,
-  }))
+  const parts = [base, head]
+  for (const part of parts) {
+    const [x, y, z] = part === base ? [0, 0, 0] : base.mount
+    for (const vertex of part.vertices) {
+      vertex[0] += x
+      vertex[1] += y
+      vertex[2] += z - 94
+    }
+  }
+  const { width, height } = canvas
+  const view = camera(parts, width, height)
   const context = canvas.getContext('2d')
-  const frame = context.createImageData(canvas.width, canvas.height)
-  const depth = new Float32Array(canvas.width * canvas.height)
-  return angle => {
-    frame.data.fill(0)
-    depth.fill(0)
-    const projected = parts.map(part => project(part.vertices, angle, part.origin))
-    fit(projected.flat(), canvas.width, canvas.height)
-    parts.forEach((part, index) => {
-      const points = projected[index]
-      for (const [first, second, third] of part.faces) {
-        triangle(frame, depth, part.texture, points[first], points[second], points[third])
+  const frame = context.createImageData(width, height)
+  const depth = new Float32Array(width * height)
+  const mask = new Float32Array(width * height)
+  const uv = new Uint32Array(width * height)
+  const detail = new Uint8ClampedArray(frame.data.length)
+  const painted = new Uint32Array(width * height)
+  let count = 0
+  const buffers = { frame, depth, mask, uv }
+  const sample = paintSampler()
+  let colors = sample(still, 0)
+  let lastAngle
+  let lastFrame
+  let atlas
+
+  async function loadAnimation({ width, height, frames }) {
+    const image = await loadImage(`${assets}/animations/${paint}.webp`)
+    if (image.width % width || image.height % height || image.width * image.height < width * height * frames) {
+      throw new Error('Invalid paint atlas')
+    }
+    atlas = { image, width, height }
+    lastFrame = undefined
+  }
+
+  function draw(angle, index = 0) {
+    if (angle === lastAngle && index === lastFrame) return
+    if (index !== lastFrame && atlas) colors = sample(atlas.image, index, atlas.width, atlas.height)
+    lastFrame = index
+
+    // While only the paint moves, reuse the depth-tested UVs, shading and detail.
+    if (angle !== lastAngle) {
+      lastAngle = angle
+      frame.data.fill(0)
+      depth.fill(0)
+      mask.fill(0)
+      for (const part of parts) {
+        const points = project(part.vertices, angle, view)
+        for (const [a, b, c] of part.faces) triangle(buffers, part.detail, points[a], points[b], points[c])
       }
-    })
+      detail.set(frame.data)
+      count = 0
+      for (let pixel = 0; pixel < mask.length; pixel++) {
+        if (mask[pixel]) painted[count++] = pixel
+      }
+    }
+    const pixels = frame.data
+    for (let i = 0; i < count; i++) {
+      const pixel = painted[i]
+      const gain = mask[pixel]
+      const color = uv[pixel]
+      const offset = pixel * 4
+      pixels[offset] = detail[offset] + colors[color] * gain
+      pixels[offset + 1] = detail[offset + 1] + colors[color + 1] * gain
+      pixels[offset + 2] = detail[offset + 2] + colors[color + 2] * gain
+    }
     context.putImageData(frame, 0, 0)
   }
+  return { draw, loadAnimation }
 }

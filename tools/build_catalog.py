@@ -36,10 +36,29 @@ def image(folder, name='image', mask='alpha'):
     return result
 
 
-def paint_tile(folder):
+def build_paint(folder, key, entry):
     if not (folder / 'image.tara').exists():
-        return image(folder).convert('RGB')
-    meta = read_json(folder / 'properties.json')
+        tile = image(folder).convert('RGB')
+    else:
+        meta = read_json(folder / 'properties.json')
+        width, height = meta['weight'], meta['height']
+        frames, fps = meta['numFrames'], meta['fps']
+        atlas = read_paint_atlas(folder)
+        if (min(width, height, frames, fps) <= 0 or atlas.width % width or atlas.height % height
+                or frames > (atlas.width // width) * (atlas.height // height)):
+            raise ValueError(f'Invalid animated paint dimensions in {folder}')
+        # Drop unused rows, but preserve the client's row-major frame offsets and timing.
+        columns = atlas.width // width
+        rows = (frames + columns - 1) // columns
+        atlas = atlas.crop((0, 0, atlas.width, rows * height))
+        atlas.save(OUTPUT / 'animations' / f'{key}.webp', quality=88, lossless=width == 1)
+        entry['animation'] = {'width': width, 'height': height, 'frames': frames, 'fps': fps}
+        tile = atlas.crop((0, 0, width, height))
+    tile.thumbnail((256, 256), Image.Resampling.LANCZOS)
+    tile.save(OUTPUT / 'paints' / f'{key}.webp', quality=95)
+
+
+def read_paint_atlas(folder):
     archive = io.BytesIO((folder / 'image.tara').read_bytes())
     entries = []
     for index in range(int.from_bytes(archive.read(4), 'big')):
@@ -48,8 +67,7 @@ def paint_tile(folder):
     for key, size in entries:
         data = archive.read(size)
         if key == b'i':
-            atlas = Image.open(io.BytesIO(data))
-            return atlas.crop((0, 0, meta['weight'], meta['height'])).convert('RGB')
+            return Image.open(io.BytesIO(data)).convert('RGB')
     raise ValueError(f'No paint in {folder}')
 
 
@@ -134,9 +152,13 @@ def build_model(folder, part, model):
     packed.save(OUTPUT / 'models' / f'{model}.webp', quality=94)
 
 
-def build(root, protections_only=False):
-    categories = ('protections',) if protections_only else ('weapons', 'hulls', 'paints', 'protections')
-    directories = ('items',) if protections_only else ('items', 'models', 'paints')
+def build(root, protections_only=False, paints_only=False):
+    categories = ('weapons', 'hulls', 'paints', 'protections')
+    directories = ('items', 'models', 'paints', 'animations')
+    if protections_only:
+        categories, directories = ('protections',), ('items',)
+    elif paints_only:
+        categories, directories = ('paints',), ('items', 'paints', 'animations')
     for directory in directories:
         (OUTPUT / directory).mkdir(exist_ok=True, parents=True)
     catalog = {}
@@ -154,9 +176,7 @@ def build(root, protections_only=False):
             if source:
                 entry['against'] = SOURCES.get(source, source.title())
             if category == 'paints':
-                tile = paint_tile(resource(root, item['coloring']))
-                tile.thumbnail((256, 256), Image.Resampling.LANCZOS)
-                tile.save(OUTPUT / 'paints' / f'{key}.webp', quality=95)
+                build_paint(resource(root, item['coloring']), key, entry)
             levels = item.get('modifications', {'0': item})
             for index in range(len(levels)):
                 spec = levels[str(index)]
@@ -173,10 +193,16 @@ def build(root, protections_only=False):
                         models.add(model)
                 entry['levels'].append(level)
             catalog[key] = entry
-    if not catalog or (not protections_only and not models):
+    if not catalog or (not protections_only and not paints_only and not models):
         raise ValueError('Missing garage assets')
     if protections_only:
         print(f'{len(catalog)} protection items')
+        return
+    if paints_only:
+        previous = read_json(OUTPUT / 'catalog.json')
+        previous.update(catalog)
+        write_json(OUTPUT / 'catalog.json', previous)
+        print(f'{len(catalog)} paints, {sum("animation" in p for p in catalog.values())} animated')
         return
     write_json(OUTPUT / 'catalog.json', catalog)
     print(f'{len(catalog)} items, {len(models)} unique models')
@@ -186,7 +212,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('root', type=Path)
     parser.add_argument('icons', nargs='?', help='Legacy battle-feed icon directory, now ignored')
-    parser.add_argument('--protections-only', action='store_true',
-                        help='Refresh protection images without changing the catalog or other assets')
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--protections-only', action='store_true',
+                           help='Refresh protection images without changing the catalog or other assets')
+    selection.add_argument('--paints-only', action='store_true',
+                           help='Refresh paints and their animation data in the existing catalog')
     args = parser.parse_args()
-    build(args.root, args.protections_only)
+    build(args.root, args.protections_only, args.paints_only)
