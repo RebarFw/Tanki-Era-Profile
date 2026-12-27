@@ -31,7 +31,10 @@ const rankXP = level => thresholds[level] ?? 1400000 + (level - 30) * 200000
 const rankFor = xp => xp >= thresholds[30] ? 30 + Math.floor((xp - thresholds[30]) / 200000) : Math.max(1, thresholds.findLastIndex(minimum => xp >= minimum))
 const badge = (level, premium = false) => `<img class="rank" src="/assets/ranks/${premium ? 'premium/' : ''}${Math.min(31, Number(level))}.png" alt="">`
 const categories = { weapon: 'Turrets', hull: 'Hulls', protection: 'Protections', paint: 'Paints' }
-const supplyNames = { health: 'Repair kit', armor: 'Double armor', double_damage: 'Double damage', n2o: 'Speed boost', mine: 'Mine' }
+const supplyNames = {
+  health: 'Repair kit', armor: 'Double armor', double_damage: 'Double damage', n2o: 'Speed boost', mine: 'Mine',
+  drone_booster: 'Booster drone', drone_lifeguard: 'Lifeguard drone',
+}
 const hour = 60 * 60 * 1000
 const exportGrace = 65000
 
@@ -61,7 +64,9 @@ function livePlayer(row, catalog) {
   for (const items of Object.values(garage)) {
     items.sort((first, second) => second.equipped - first.equipped || first.name.localeCompare(second.name))
   }
-  const supplies = Object.entries(supplyNames).map(([key, name]) => [key, name, row.supplies[key]])
+  const supplies = Object.entries(supplyNames)
+    .filter(([key]) => Number.isSafeInteger(row.supplies[key]))
+    .map(([key, name]) => [key, name, row.supplies[key]])
   return { ...row, playerRank: rankFor(row.xp), minesPlaced: row.supplies.mine, supplies, garage }
 }
 
@@ -362,11 +367,17 @@ const supplyTotal = player => player.supplies.reduce((sum, item) => sum + item[2
 function supplies(player) {
   const total = supplyTotal(player)
   const highest = Math.max(1, ...player.supplies.map(item => item[2]))
+  const drones = player.supplies.filter(([key]) => key.startsWith('drone_'))
+  const droneUses = drones.reduce((sum, item) => sum + item[2], 0)
   return `<section class="panel supplies">
     <div class="section-title"><h2>${icon('supplies')}Supplies used</h2><strong>${number(total)}</strong></div>
     ${player.supplies.map(([key, name, count]) => `<div class="supply ${key}">
       ${itemImage(`items/${key}`)}<div><div><span>${name}</span><b>${number(count)}</b></div>
       <progress aria-label="${name} uses" value="${count}" max="${highest}"></progress></div></div>`).join('')}
+    ${drones.length ? `<div class="drone-summary">
+      <span>Drone uses${player === demo ? '' : ' since <time datetime="2026-12-28">28 Dec 2026</time>'}</span>
+      <b>${number(droneUses)}</b>
+    </div>` : ''}
   </section>`
 }
 
@@ -539,7 +550,7 @@ async function start() {
       const [row, catalog] = await Promise.all([loadJSON(path), loadCatalog()])
       profile(livePlayer(row, catalog), catalog)
     } catch (error) {
-      const lastUpdate = main.querySelector('time')
+      const lastUpdate = main.querySelector('.experience time')
       if (lastUpdate && error.cause !== 404) {
         lastUpdate.outerHTML = freshness(Date.parse(lastUpdate.dateTime) / 1000)
         return

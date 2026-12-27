@@ -13,6 +13,7 @@ PUBLIC = ROOT / 'public'
 BOARDS = ROOT / 'cache/boards.json'
 PROFILES = Path(os.environ.get('PROFILE_SNAPSHOT', '/var/lib/tanki-era-profiles/players.json'))
 SUPPLIES = ('health', 'armor', 'double_damage', 'n2o', 'mine')
+DRONES = ('drone_booster', 'drone_lifeguard')
 CATEGORIES = ('weapon', 'hull', 'paint', 'protection')
 
 
@@ -32,6 +33,9 @@ def profiles(snapshot):
         profile['premium'] = row.get('premium') is True
         profile.update(kills=int(row['kills']), deaths=int(row['deaths']))
         profile['supplies'] = {key: int(row['supplies'][key]) for key in SUPPLIES}
+        # Older snapshots predate tracking. Keep serving them until the next successful export.
+        if all(key in row['supplies'] for key in DRONES):
+            profile['supplies'].update({key: int(row['supplies'][key]) for key in DRONES})
         profile['items'] = [
             [kind, key, int(level)] for kind, key, level in row['items']
             if kind in CATEGORIES and item_id(key) and 0 <= int(level) <= 3

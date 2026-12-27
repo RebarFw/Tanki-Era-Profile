@@ -24,10 +24,16 @@ public final class ProfileExport {
         SELECT id, username, score, totalKills, totalDeaths, healthUsed, armorUsed,
                doubleDamageUsed, nitroUsed, minesUsed, equipment_weapon_id, equipment_hull_id,
                equipment_paint_id, equipment_protection_slots,
+               COALESCE(booster.activations, 0) AS boosterUsed,
+               COALESCE(lifeguard.activations, 0) AS lifeguardUsed,
                EXISTS (SELECT 1 FROM PUBLIC.garage_items s
                        WHERE s.user_id = u.id AND s.dtype = 'subscription'
                          AND s.itemName = 'premium_effect' AND s.endTime >= ?) AS premium
         FROM PUBLIC.users u
+        LEFT JOIN PUBLIC.era_drone_usage booster
+          ON booster.user_id = u.id AND booster.drone_id = 'drone_booster'
+        LEFT JOIN PUBLIC.era_drone_usage lifeguard
+          ON lifeguard.user_id = u.id AND lifeguard.drone_id = 'drone_lifeguard'
         """;
     private static final String ITEMS = """
         SELECT user_id, dtype, itemName, modificationIndex FROM PUBLIC.garage_items
@@ -103,7 +109,9 @@ public final class ProfileExport {
                         profile.put("supplies", Map.of(
                             "health", rows.getInt("healthUsed"), "armor", rows.getInt("armorUsed"),
                             "double_damage", rows.getInt("doubleDamageUsed"), "n2o", rows.getInt("nitroUsed"),
-                            "mine", rows.getInt("minesUsed")));
+                            "mine", rows.getInt("minesUsed"),
+                            "drone_booster", rows.getLong("boosterUsed"),
+                            "drone_lifeguard", rows.getLong("lifeguardUsed")));
                         var equipped = new LinkedHashMap<String, Object>();
                         for (var type : List.of("weapon", "hull", "paint")) {
                             equipped.put(type, rows.getString("equipment_" + type + "_id"));
