@@ -40,7 +40,7 @@ export const demo = {
     ['health', 'Repair kit', 8241], ['armor', 'Double armor', 6518],
     ['double_damage', 'Double damage', 5792], ['n2o', 'Speed boost', 4365],
     ['mine', 'Mine', 3720], ['gold_box', 'Gold box', 112],
-    ['drone_booster', 'Booster drone', 1201], ['drone_lifeguard', 'Lifeguard drone', 784],
+    ['battery', 'Batteries', 1985],
   ],
 }
 

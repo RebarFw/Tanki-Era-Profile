@@ -184,10 +184,7 @@ h2 svg, .board h1 svg { width: 24px; height: 24px; color: var(--blue); }
 .double_damage { --accent: #f47e62; }
 .n2o { --accent: #f3c54c; }
 .mine { --accent: #ad97ed; }
-.drone_booster { --accent: #42cae6; }
-.drone_lifeguard { --accent: #58dac2; }
-.drone-summary { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid #243246; padding-top: 14px; color: var(--muted); font-size: 12px; }
-.drone-summary b { color: var(--blue); font: 650 16px/1.2 var(--display); }
+.battery { --accent: #58dac2; }
 .gold_box { --accent: #eca647; }
 footer { color: #8496ac; font-size: 12px; justify-content: space-between; padding: 27px 0 38px; }
 footer a, .note > a { gap: 7px; width: fit-content; }
