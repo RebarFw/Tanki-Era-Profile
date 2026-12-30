@@ -3,6 +3,7 @@ const textureSize = 1024
 const textureMask = textureSize - 1
 const pitch = 16 * Math.PI / 180
 const distance = 1570
+const floor = -94
 const pitchSin = Math.sin(pitch)
 const pitchCos = Math.cos(pitch)
 const tileSize = 256
@@ -48,8 +49,8 @@ function camera(parts, width, height) {
       bottom = Math.max(bottom, (-z * pitchCos + radius * pitchSin) * distance / (depth - range))
     }
   }
-  const scale = Math.min(width / 910, width * .445 / extent, height * .74 / (bottom - top))
-  return { x: width / 2, y: height * .52 - (top + bottom) * scale / 2, scale }
+  const scale = Math.min(width / 910, width * .445 / extent, height * .69 / (bottom - top))
+  return { x: width / 2, y: height * .46 - (top + bottom) * scale / 2, scale }
 }
 
 function project(vertices, angle, camera) {
@@ -71,7 +72,7 @@ function project(vertices, angle, camera) {
   })
 }
 
-function triangle(buffers, detail, first, second, third) {
+function triangle(buffers, detail, first, second, third, reflection = false) {
   const { frame, depth, mask, uv } = buffers
   const { width, data } = frame
   const deltaX = second.screenX - first.screenX
@@ -119,6 +120,7 @@ function triangle(buffers, detail, first, second, third) {
     const x1 = row < b.screenY ? a.screenX + (row - a.screenY) * upper : b.screenX + (row - b.screenY) * lower
     const left = Math.max(0, Math.ceil(Math.min(x0, x1)))
     const right = Math.min(width, Math.ceil(Math.max(x0, x1)))
+    const alpha = reflection ? Math.min(64, (1 - row / frame.height) * 230) : 255
     const vertical = row - first.screenY
     const startZoom = first.zoom + vertical * zoomY
     const startU = first.texU + vertical * uY
@@ -136,7 +138,7 @@ function triangle(buffers, detail, first, second, third) {
       data[offset] = detail[sample] * .95 * light + shine * 26 - 12
       data[offset + 1] = detail[sample + 1] * 1.05 * light + shine * 107 - 8
       data[offset + 2] = detail[sample + 2] * 1.13 * light + shine * 163 - 5
-      data[offset + 3] = 255
+      data[offset + 3] = alpha
       mask[pixel] = detail[sample + 3] * light / 80
       // Each paint tile spans 512 of the 1024 detail texels and repeats twice.
       uv[pixel] = (((v >> 1) & tileMask) * tileSize + ((u >> 1) & tileMask)) * 4
@@ -163,17 +165,19 @@ export async function tankRenderer(canvas, hull, turret, paint) {
   const [base, head, still] = await Promise.all([
     loadPart(hull), loadPart(turret), loadImage(`${assets}/paints/${paint}.webp`),
   ])
-  const parts = [base, head]
+  // The car hides its turret below ground. Keep it out of the camera bounds.
+  const parts = base.mount[2] < 0 ? [base] : [base, head]
   for (const part of parts) {
     const [x, y, z] = part === base ? [0, 0, 0] : base.mount
     for (const vertex of part.vertices) {
       vertex[0] += x
       vertex[1] += y
-      vertex[2] += z - 94
+      vertex[2] += z + floor
     }
   }
   const { width, height } = canvas
   const view = camera(parts, width, height)
+  const mirror = base.vertices.map(([x, y, z, u, v]) => [x, y, 2 * floor - z, u, v])
   const context = canvas.getContext('2d')
   const frame = context.createImageData(width, height)
   const depth = new Float32Array(width * height)
@@ -209,6 +213,10 @@ export async function tankRenderer(canvas, hull, turret, paint) {
       frame.data.fill(0)
       depth.fill(0)
       mask.fill(0)
+      // Mirroring the hull reverses the winding. Its reflection shares the
+      // depth and paint buffers so it moves and animates with the tank.
+      const reflected = project(mirror, angle, view)
+      for (const [a, b, c] of base.faces) triangle(buffers, base.detail, reflected[a], reflected[c], reflected[b], true)
       for (const part of parts) {
         const points = project(part.vertices, angle, view)
         for (const [a, b, c] of part.faces) triangle(buffers, part.detail, points[a], points[b], points[c])

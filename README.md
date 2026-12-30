@@ -3,7 +3,7 @@
 Run `python3 -B server.py` from this folder. The preview listens on `127.0.0.1:8765` and serves `public/` and read-only JSON routes. Frontend edits take effect on refresh. The preview has no database connection and never contacts the game on a visitor's behalf.
 
 - `/` opens LoveSick's profile. `/player/<username>` looks up an account case-insensitively, including those with no mine placements. `/api/players` lists names and XP for search. `/api/player/<username>` returns combat totals, XP, equipped and owned equipment with levels, five regular supply counters, two drone activation counters and `updatedAt` in Unix seconds.
-- `supplies.drone_booster` and `supplies.drone_lifeguard` count successful battery-powered activations since 28 December 2026. The profile sums both counters into one Batteries row and counts each battery once in Supplies used. The game did not retain earlier activations. Battery stock and purchases stay private. Older snapshots omit both keys.
+- `supplies.drone_booster` and `supplies.drone_lifeguard` count successful battery-powered activations since 28 December 2026. The profile sums both counters into one Batteries card and counts each battery once in Supplies used. The game did not retain earlier activations. Battery stock and purchases stay private. Older snapshots omit both keys.
 - Player details include a boolean `premium` flag. The exporter checks for a `premium_effect` subscription with at least one full second remaining at snapshot time. It keeps expiration times private. The profile uses the Premium rank image and label only when the flag is true.
 - `/leaderboard` displays all-time and weekly mine standings via `/api/alltime` and `/api/weekly`. Neither board is required to load a player.
 - `/demo/Perfect` is a separate sample. Per-item XP and time, lifetime crystals earned, gold boxes and total time played are not in the live export. Never substitute demo values or a private currency balance.
@@ -12,7 +12,7 @@ Run `python3 -B server.py` from this folder. The preview listens on `127.0.0.1:8
 
 Deploy the game change first. The account service creates `ERA_DRONE_USAGE` at startup. The battle worker records the active drone in the same transaction that consumes a battery. Failed attempts, rolled-back transactions and bots add no uses. The exporter only reads this table. It returns zero for accounts with no recorded activations.
 
-After the account service is ready, install the updated exporter, refresh the snapshot and restart the user profile service to pick up the API changes. The Batteries row uses the Garage battery preview (resource 1950010), saved as a lossless WebP at `assets/items/battery.webp` in both frontends.
+After the account service is ready, install the updated exporter, refresh the snapshot and restart the user profile service to pick up the API changes. The Batteries card uses the Garage battery preview (resource 1950010), saved as a lossless WebP at `assets/items/battery.webp` in both frontends.
 
 ## Hourly snapshots
 
@@ -26,7 +26,7 @@ For a new deployment, compile `exporter/ProfileExport.java` using JDK 21 with `j
 
 ## Garage assets
 
-The browser renders the equipped tank from its hull, turret and paint. Both real and demo profiles rotate continuously around the hull with a fixed camera. `public/assets/garage` is prebuilt. To rebuild after a game asset change, run `python3 tools/build_catalog.py <extracted-assets-root>` with Pillow installed. The root must contain `garage/items` and `static/original`. The builder prepares level-specific previews, protection values, model geometry and textures, and paint textures. It runs separately from the hourly export.
+The profile shows the equipped tank above the overview and scrollable Garage rows. The browser renders the tank from its hull, turret and paint. The catalog keeps the original modification numbers, including hulls that start at M1. A negative turret mount hides the turret in the preview. Both real and demo profiles rotate continuously around the hull with a fixed camera. `public/assets/garage` is prebuilt. To rebuild after a game asset change, run `python3 tools/build_catalog.py <extracted-assets-root>` with Pillow installed. The root must contain `garage/items` and `static/original`. The builder prepares level-specific previews, protection values, model geometry and textures, and paint textures. It runs separately from the hourly export.
 
 Run `python3 tools/build_catalog.py <extracted-assets-root> --paints-only` to update paints in an existing catalog. For each animated paint the builder saves the first frame in `paints/`, a WebP sprite sheet in `animations/`, and the frame dimensions, count and rate in `catalog.json`. Keep these assets in sync with the website's `profile/assets/garage/` directory. The profile and Garage detail view load a sheet only when the tank is visible and playback is enabled. The first frame doubles as the fallback. Reduced motion starts playback paused.
 

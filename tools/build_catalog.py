@@ -178,8 +178,11 @@ def build(root, protections_only=False, paints_only=False):
             if category == 'paints':
                 build_paint(resource(root, item['coloring']), key, entry)
             levels = item.get('modifications', {'0': item})
-            for index in range(len(levels)):
+            # Some hulls start at M1. Keep the game's level indices in the catalog.
+            for index in sorted(map(int, levels)):
                 spec = levels[str(index)]
+                while len(entry['levels']) < index:
+                    entry['levels'].append(None)
                 preview = levels['0'] if key == 'juggernaut' and index > 1 else spec
                 art = thumbnail(resource(root, preview['previewResourceId']), protection)
                 art.save(OUTPUT / 'items' / f'{key}-{index}.webp', quality=94, lossless=bool(protection))

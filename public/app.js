@@ -30,7 +30,7 @@ const rankName = level => ranks[level] ?? `Legend ${level - 30}`
 const rankXP = level => thresholds[level] ?? 1400000 + (level - 30) * 200000
 const rankFor = xp => xp >= thresholds[30] ? 30 + Math.floor((xp - thresholds[30]) / 200000) : Math.max(1, thresholds.findLastIndex(minimum => xp >= minimum))
 const badge = (level, premium = false) => `<img class="rank" src="/assets/ranks/${premium ? 'premium/' : ''}${Math.min(31, Number(level))}.png" alt="">`
-const categories = { weapon: 'Turrets', hull: 'Hulls', protection: 'Protections', paint: 'Paints' }
+const categories = { weapon: 'Turrets', hull: 'Hulls', paint: 'Paints', protection: 'Protections' }
 const supplyNames = {
   health: 'Repair kit', armor: 'Double armor', double_damage: 'Double damage', n2o: 'Speed boost', mine: 'Mine',
 }
@@ -181,7 +181,7 @@ const tankView = `<div class="viewer">
   </div>
   <span>Loading tank…</span>
 </div>`
-let tankSession
+let profileSession
 
 async function setupTank(viewer, player, catalog, signal, previewPaint) {
   const slider = viewer.querySelector('.turntable')
@@ -195,8 +195,8 @@ async function setupTank(viewer, player, catalog, signal, previewPaint) {
   let renderer
   try {
     if (!model(hull) || !model(turret) || !paint) throw new Error('Missing equipment')
-    canvas.width = Math.min(840, Math.max(560, Math.round(viewer.clientWidth * Math.max(1.3, devicePixelRatio))))
-    canvas.height = Math.round(canvas.width * 560 / 1100)
+    canvas.width = Math.min(1024, Math.max(560, Math.round(viewer.clientWidth * devicePixelRatio)))
+    canvas.height = Math.round(canvas.width * 3 / 5)
     renderer = await tankRenderer(canvas, model(hull), model(turret), paint.key)
     if (signal.aborted) return
     renderer.draw(0)
@@ -309,7 +309,7 @@ function loadout(player) {
   return Object.entries(labels).map(([category, label]) => {
     const item = player.garage[category].find(item => item.equipped)
     if (!item) return `<div class="loadout-item"><span><small>${label}</small><strong>None</strong></span></div>`
-    return `<button type="button" class="loadout-item" data-category="${category}" data-key="${safe(item.key)}" title="${safe(item.name)} ${item.tier}">
+    return `<button type="button" class="loadout-item" aria-haspopup="dialog" data-category="${category}" data-key="${safe(item.key)}" title="${safe(item.name)} ${item.tier}">
       ${itemImage(item.image)}
       <span><small>${label}</small><strong>${safe(item.name)}${item.tier ? ` <em>${item.tier}</em>` : ''}</strong></span>
     </button>`
@@ -330,23 +330,34 @@ function hero(player) {
   const next = rankXP(rank + 1)
   const premium = player.premium === true
   return `<section class="panel hero" aria-label="Player profile">
-    <div class="identity">
-      ${badge(rank, premium)}
-      <div><div class="name-line">
-        <h1>${safe(player.username)}</h1>
-        ${premium ? '<span class="tag premium">Premium</span>' : ''}
-        ${player === demo ? '<span class="tag">Demo</span>' : ''}
+    <header class="panel-title">
+      <span>Tanker</span>
+      ${player === demo ? '' : freshness(player.updatedAt)}
+      <button class="share" title="Copy profile link" aria-label="Share profile">${icon('share')}<span>Share</span></button>
+    </header>
+    <div class="player-summary">
+      <div>
+        <div class="identity">
+          ${badge(rank, premium)}
+          <div>
+            <div class="name-line">
+              <h1>${safe(player.username)}</h1>
+              ${premium ? '<span class="tag premium">Premium</span>' : ''}
+              ${player === demo ? '<span class="tag">Demo</span>' : ''}
+            </div>
+            <div class="rank-label"><strong>${rankName(rank)}</strong><span>Rank ${rank}</span></div>
+          </div>
+        </div>
+        <div class="experience">
+          <div><strong>Experience</strong><span><b>${number(player.xp)}</b> / ${number(next)} XP</span></div>
+          <progress aria-label="Progress to ${rankName(rank + 1)}" value="${player.xp - start}" max="${next - start}"></progress>
+          <small>${number(next - player.xp)} XP to <b>${rankName(rank + 1)}</b></small>
+        </div>
       </div>
-      <div class="rank-label"><strong>${rankName(rank)}</strong><span>Rank ${rank}</span></div></div>
+      <div class="loadout" role="group" aria-label="Current equipment">${loadout(player)}</div>
     </div>
-    <button class="share" title="Copy profile link" aria-label="Share profile">${icon('share')}<span>Share</span></button>
-      <div class="experience">
-        <div><strong>Experience</strong><span><b>${number(player.xp)}</b> / ${number(next)} XP</span></div>
-        <progress aria-label="Progress to ${rankName(rank + 1)}" value="${player.xp - start}" max="${next - start}"></progress>
-        <small><span>${number(next - player.xp)} XP to <b>${rankName(rank + 1)}</b></span>${player === demo ? '' : freshness(player.updatedAt)}</small>
-      </div>
-      ${tankView}
-      <div class="loadout" aria-label="Current equipment">${loadout(player)}</div>
+    ${tankView}
+    ${stats(player)}
   </section>`
 }
 
@@ -361,69 +372,167 @@ function stats(player) {
       ['supplies', 'Supplies used', number(supplyTotal(player))],
     ]),
   ]
-  return `<section class="panel stats" aria-label="Lifetime statistics">${stats.map(([type, label, value]) => `
-    <div class="metric" data-stat="${type}">${icon(type)}<div><strong>${value}</strong><span>${label}</span></div></div>`).join('')}</section>`
+  return `<section class="overview" aria-labelledby="heading-overview">
+    <div class="row-header"><h2 id="heading-overview">Overview</h2></div>
+    <div class="stats">${stats.map(([type, label, value]) => `
+      <div class="metric" data-stat="${type}">${icon(type)}<div><strong>${value}</strong><span>${label}</span></div></div>`).join('')}
+    </div>
+  </section>`
 }
 
 const supplyTotal = player => player.supplies.reduce((sum, item) => sum + item[2], 0)
 
-function supplies(player) {
-  const total = supplyTotal(player)
-  const highest = Math.max(1, ...player.supplies.map(item => item[2]))
-  return `<section class="panel supplies">
-    <div class="section-title"><h2>${icon('supplies')}Supplies used</h2><strong>${number(total)}</strong></div>
-    ${player.supplies.map(([key, name, count]) => `<div class="supply ${key}">
-      ${itemImage(`items/${key}`)}<div><div><span>${name}</span><b>${number(count)}</b></div>
-      <progress aria-label="${name} uses" value="${count}" max="${highest}"></progress></div></div>`).join('')}
-  </section>`
+function supplyCard([key, name, count]) {
+  return `<div class="supply ${safe(key)}" role="listitem">
+    <strong>${safe(name)}</strong>
+    ${itemImage(`items/${key}`)}
+    <b>${number(count)}</b>
+  </div>`
 }
 
-function itemInfo(item, { expanded = false, preview = false } = {}) {
+function itemDetails(item, preview) {
   const { name, image, xp, minutes, protection, equipped, tier } = item
   return `<div class="item-art${protection ? ' protection-art' : ''}${preview ? ' paint-preview' : ''}">${equipped ? `<span class="equipped">${icon('check')}Equipped</span>` : ''}
-    ${tier ? `<span class="tier">${tier}</span>` : ''}${preview ? tankView : itemImage(image, !expanded)}</div>
-    <strong class="item-name" ${expanded ? 'id="details-title"' : ''}>${safe(name)}</strong>
+    ${tier ? `<span class="tier">${tier}</span>` : ''}${preview ? tankView : itemImage(image)}</div>
+    <strong class="item-name" id="details-title">${safe(name)}</strong>
     ${protection ? `<span class="protection">${safe(protection)}</span>` : ''}
     ${xp == null ? '' : `
     <span class="item-data"><span>XP earned</span><b>${number(xp)}</b></span>
     <span class="item-data"><span>Time played</span><b>${duration(minutes)}</b></span>
-    ${expanded ? `<span class="item-data"><span>XP per hour</span><b>${number(Math.round(xp * 60 / minutes))}</b></span>` : ''}`}`
+    <span class="item-data"><span>XP per hour</span><b>${number(Math.round(xp * 60 / minutes))}</b></span>`}`
 }
 
-function setupGarage(player, catalog, selected = 'Turrets', expanded = false) {
-  const list = document.querySelector('.items')
-  const tabs = document.querySelector('.categories')
-  const more = document.querySelector('.more')
-  tabs.innerHTML = Object.keys(player.garage).map(category => `<button>${category}</button>`).join('')
-  function update() {
-    const items = player.garage[selected]
-    tabs.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', button.textContent === selected))
-    list.innerHTML = items.slice(0, expanded ? items.length : 6).map(item => `
-      <button class="item ${item.equipped ? 'current' : ''}" data-category="${selected}" data-key="${safe(item.key)}">
-        ${itemInfo(item)}
-      </button>`).join('') || `<p class="empty">No ${selected.toLowerCase()} in this garage.</p>`
-    more.hidden = items.length <= 6
-    more.setAttribute('aria-expanded', expanded)
-    more.innerHTML = `${expanded ? 'Show less' : `View all ${items.length} ${selected.toLowerCase()}`} ${icon('down')}`
+function itemCard(category, item, animated, index) {
+  const { key, name, image, xp, minutes, protection, equipped, tier } = item
+  return `<button class="item${equipped ? ' current' : ''}" data-category="${category}" data-key="${safe(key)}"
+      tabindex="${index ? -1 : 0}" aria-haspopup="dialog">
+    <strong class="item-title">${safe(name)}${tier ? ` <span>${tier}</span>` : ''}</strong>
+    <span class="item-preview">${image ? itemImage(image, true) : icon('garage')}</span>
+    <span class="item-status">
+      ${equipped ? `<span>${icon('check')}Equipped</span>` : ''}
+      ${protection ? safe(protection) : animated ? `<span>${icon('play')}Animated</span>` : ''}
+    </span>
+    ${xp == null ? '' : `<span class="item-usage">${icon('time')}${duration(minutes)}<b>XP</b>${number(xp)}</span>`}
+  </button>`
+}
+
+function garageRow(category, cards) {
+  const id = category.toLowerCase()
+  const supplies = category === 'Supplies'
+  const title = supplies ? 'Supplies used' : category === 'Protections' ? 'Protection modules' : category
+  return `<section class="garage-row" aria-labelledby="heading-${id}">
+    <div class="row-header">
+      <h3 id="heading-${id}">${title}</h3>
+      ${category === 'Paints' ? `<span class="owned">Paints owned <b>${number(cards.length)}</b></span>` : ''}
+      ${cards.length ? `<div class="row-controls" hidden>
+        <button aria-label="Previous ${id}" aria-controls="items-${id}">${icon('down')}</button>
+        <button aria-label="Next ${id}" aria-controls="items-${id}">${icon('down')}</button>
+      </div>` : ''}
+    </div>
+    ${cards.length ? `<div class="items ${id}" id="items-${id}" ${supplies ? 'role="list"' : 'role="group"'} aria-labelledby="heading-${id}">
+      ${cards.join('')}
+    </div>` : `<p class="empty">No ${id} in this garage.</p>`}
+  </section>`
+}
+
+function garage(player, catalog) {
+  const rows = Object.values(categories).map(category => {
+    const cards = player.garage[category].map((item, index) => {
+      const animated = category === 'Paints' && catalog[item.key]?.animation
+      return itemCard(category, item, animated, index)
+    })
+    return garageRow(category, cards)
+  })
+  return `<section class="panel garage">
+    <header class="panel-title"><h2>Garage</h2></header>
+    ${rows.join('')}
+    ${garageRow('Supplies', player.supplies.map(supplyCard))}
+  </section>`
+}
+
+function setupRow(list, offset, signal) {
+  const controls = list.parentElement.querySelector('.row-controls')
+  const [previous, next] = controls.children
+  const cards = list.children
+  const supplies = list.classList.contains('supplies')
+  const updateControls = () => {
+    const limit = list.scrollWidth - list.clientWidth
+    controls.hidden = limit <= 1
+    if (supplies) list.tabIndex = controls.hidden ? -1 : 0
+    previous.disabled = list.scrollLeft <= 1
+    next.disabled = list.scrollLeft >= limit - 1
   }
-  tabs.onclick = event => {
-    if (!event.target.matches('button')) return
-    selected = event.target.textContent
-    expanded = false
-    update()
+  function page(direction) {
+    const step = cards.length > 1 ? cards[1].offsetLeft - cards[0].offsetLeft : list.clientWidth
+    list.scrollBy({ left: direction * step * Math.max(1, Math.floor(list.clientWidth / step)),
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
   }
-  more.onclick = () => {
-    expanded = !expanded
-    update()
-    if (!expanded) tabs.scrollIntoView({ block: 'nearest' })
+  previous.onclick = () => page(-1)
+  next.onclick = () => page(1)
+  list.scrollLeft = offset
+  list.onscroll = updateControls
+  const observer = new ResizeObserver(updateControls)
+  observer.observe(list)
+  signal.addEventListener('abort', () => observer.disconnect(), { once: true })
+
+  // Tab once into a row. Arrow keys move between items or scroll the supply list.
+  list.onfocusin = event => {
+    if (!event.target.matches('.item')) return
+    list.querySelector('[tabindex="0"]').tabIndex = -1
+    event.target.tabIndex = 0
   }
+  list.onkeydown = event => {
+    const card = event.target
+    if (supplies) {
+      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
+      event.preventDefault()
+      if (event.key === 'Home') list.scrollLeft = 0
+      else if (event.key === 'End') list.scrollLeft = list.scrollWidth
+      else page(event.key === 'ArrowRight' ? 1 : -1)
+      return
+    }
+    const target = { ArrowRight: card.nextElementSibling, ArrowLeft: card.previousElementSibling,
+      Home: list.firstElementChild, End: list.lastElementChild }[event.key]
+    if (!target) return
+    event.preventDefault()
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+
+  // Touch and trackpad scrolling are native. Capture a mouse drag only after it moves.
+  let drag
+  list.onpointerdown = event => {
+    if (event.pointerType !== 'mouse' || event.button !== 0 || controls.hidden || !event.target.closest('.item, .supply')) return
+    drag = { x: event.clientX, left: list.scrollLeft }
+  }
+  list.onpointermove = event => {
+    if (!drag || !(event.buttons & 1)) return
+    const distance = drag.x - event.clientX
+    if (!list.hasPointerCapture(event.pointerId)) {
+      if (Math.abs(distance) < 5) return
+      list.setPointerCapture(event.pointerId)
+      list.classList.add('dragging')
+    }
+    list.scrollLeft = drag.left + distance
+  }
+  list.onpointerleave = event => {
+    if (!list.hasPointerCapture(event.pointerId)) drag = null
+  }
+  list.onpointerup = list.onpointercancel = list.onlostpointercapture = () => {
+    drag = null
+    list.classList.remove('dragging')
+  }
+}
+
+function setupGarage(player, catalog, offsets, signal) {
+  for (const list of main.querySelectorAll('.items')) setupRow(list, offsets[list.id] ?? 0, signal)
   main.onclick = event => {
     const button = event.target.closest('[data-key]')
     if (!button) return
     const { category, key } = button.dataset
     const item = player.garage[category].find(row => row.key === key)
     const preview = category === 'Paints' && !!catalog[key]?.animation
-    showDialog(`<section class="item-detail">${itemInfo(item, { expanded: true, preview })}</section>`)
+    showDialog(`<section class="item-detail">${itemDetails(item, preview)}</section>`)
     if (preview) {
       const session = new AbortController()
       setupTank(details.querySelector('.viewer'), player, catalog, session.signal, item)
@@ -433,7 +542,6 @@ function setupGarage(player, catalog, selected = 'Turrets', expanded = false) {
       }, { once: true })
     }
   }
-  update()
 }
 
 function standings(player, rows, weekly) {
@@ -458,25 +566,17 @@ function setupStandings(player) {
 function profile(player, catalog) {
   document.title = `${player.username} · Tanki Era`
   document.querySelector('#profile-link').href = playerPath(player)
-  const selected = main.querySelector('.categories [aria-pressed=true]')?.textContent
-  const expanded = main.querySelector('.more')?.getAttribute('aria-expanded') === 'true'
-  main.innerHTML = `${hero(player)}${stats(player)}
-    <div class="lower">
-      <section class="panel garage">
-        <div class="section-title"><h2>${icon('garage')}Garage</h2><div class="categories" role="group" aria-label="Equipment category"></div></div>
-        <div class="items" aria-live="polite"></div><button class="more"></button>
-      </section>
-      ${supplies(player)}
-    </div>${player === demo ? '' : `
+  const offsets = Object.fromEntries([...main.querySelectorAll('.items')].map(list => [list.id, list.scrollLeft]))
+  main.innerHTML = `${hero(player)}${garage(player, catalog)}${player === demo ? '' : `
     <div class="standings">
       <section class="panel note"><h2>${icon('trophy')}All-time mine rankings</h2><div id="alltime"><p>Loading rankings…</p></div></section>
       <section class="panel note"><h2>${icon('mines')}This week’s mine rankings</h2><div id="weekly"><p>Loading rankings…</p></div></section>
     </div>`}`
   main.querySelector('.share').onclick = () => share(player)
-  tankSession?.abort()
-  tankSession = new AbortController()
-  setupTank(main.querySelector('.viewer'), player, catalog, tankSession.signal)
-  setupGarage(player, catalog, selected, expanded)
+  profileSession?.abort()
+  profileSession = new AbortController()
+  setupTank(main.querySelector('.viewer'), player, catalog, profileSession.signal)
+  setupGarage(player, catalog, offsets, profileSession.signal)
   if (player !== demo) setupStandings(player)
 }
 
@@ -527,12 +627,13 @@ function refreshHourly(refresh) {
   schedule()
 }
 
-const loadCatalog = () => loadJSON('/assets/garage/catalog.json?v=3').catch(() => ({}))
+const loadCatalog = () => loadJSON('/assets/garage/catalog.json?v=4').catch(() => ({}))
 
 async function start() {
   const board = location.pathname === '/leaderboard'
   document.querySelector(board ? '#board-link' : '#profile-link').setAttribute('aria-current', 'page')
   if (board) return leaderboard()
+  document.body.classList.add('player-page')
   if (location.pathname === '/demo/Perfect') return profile(demo, await loadCatalog())
   main.innerHTML = '<p class="panel note">Loading profile…</p>'
   let name
@@ -547,12 +648,12 @@ async function start() {
       const [row, catalog] = await Promise.all([loadJSON(path), loadCatalog()])
       profile(livePlayer(row, catalog), catalog)
     } catch (error) {
-      const lastUpdate = main.querySelector('.experience time')
+      const lastUpdate = main.querySelector('.hero time')
       if (lastUpdate && error.cause !== 404) {
         lastUpdate.outerHTML = freshness(Date.parse(lastUpdate.dateTime) / 1000)
         return
       }
-      tankSession?.abort()
+      profileSession?.abort()
       const missing = error.cause === 404
       main.innerHTML = `<section class="panel note"><h1>${missing ? 'Player not found' : 'Profiles temporarily unavailable'}</h1>
         <p>${missing ? 'Check the name or search for another player. New accounts appear after the hourly update.' : 'Try again later. You can still browse the mine leaderboard.'}</p>

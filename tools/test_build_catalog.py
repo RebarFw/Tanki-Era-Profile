@@ -10,6 +10,27 @@ from PIL import Image
 import build_catalog as catalog
 
 
+class HullTests(unittest.TestCase):
+    def test_hull_starting_at_m1_keeps_its_level(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            items = root / 'garage/items/hulls'
+            items.mkdir(parents=True)
+            catalog.write_json(items / 'car.json', {
+                'id': 'car', 'name': 'Car',
+                'modifications': {'1': {'previewResourceId': 12, 'object3ds': 34}},
+            })
+            for resource in (12, 34):
+                (root / f'static/original/{resource}/1').mkdir(parents=True)
+            Image.new('RGB', (8, 8)).save(root / 'static/original/12/1/image.png')
+            output = root / 'output'
+            with patch.object(catalog, 'OUTPUT', output), patch.object(catalog, 'build_model'):
+                catalog.build(root)
+            entry = catalog.read_json(output / 'catalog.json')['car']
+            self.assertEqual(entry['levels'], [None, {'model': 34}])
+            self.assertTrue((output / 'items/car-1.webp').is_file())
+
+
 class PaintTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
